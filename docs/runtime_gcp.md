@@ -1,6 +1,6 @@
 # Runtime: GCP (Cloud Run + Turso + Pub/Sub)
 
-Production runtime for Google Cloud. The HTTP request path, the outbox relay, the Pub/Sub consumer, and the dead-letter sink all run as separate Cloud Run services from the same container image; `WORKER_ROLE` picks the role at start time. Turso (libSQL remote) is the database, so `packages/core/src/adapters/libsql/` is reused unchanged from the Node runtime.
+Production runtime for Google Cloud. The HTTP request path, the outbox relay, the Pub/Sub consumer, the pruner, and the dead-letter sink all run as separate Cloud Run services from the same container image; `WORKER_ROLE` picks the role at start time. Turso (libSQL remote) is the database, so `packages/core/src/adapters/libsql/` is reused unchanged from the Node runtime.
 
 See [`runtime_node.md`](./runtime_node.md) for the local-development single-process variant, [`runtime_cloudflare.md`](./runtime_cloudflare.md) for the Workers runtime, and the [GCP plan](./plan_runtime_gcp.md) for the design rationale.
 
@@ -64,7 +64,7 @@ For local container runs, pass `--env-file=apps/web/.env.gcp` to `docker run` (o
 | `DATABASE_AUTH_TOKEN_SECRET_NAME` | optional                    | —       | Secret Manager version name. When set, the boot loader fetches it into `DATABASE_AUTH_TOKEN`. |
 | `OUTBOX_BATCH_SIZE`               | optional                    | `100`   | Max outbox rows claimed per relay tick.                                                       |
 | `OUTBOX_LEASE_MS`                 | optional                    | `300000`| Lease window before a stuck claim becomes reclaimable.                                        |
-| `OUTBOX_MAX_ATTEMPTS`             | optional                    | `2`     | Per-event publish attempts before quarantine.                                                 |
+| `OUTBOX_MAX_ATTEMPTS`             | optional                    | `2`     | Per-event relay attempts before quarantine.                                                   |
 | `OUTBOX_RETENTION_MS`             | optional                    | `604800000` | Retention before processed outbox rows are pruned.                                        |
 | `PORT` / `HOSTNAME`               | optional                    | `8080` / `0.0.0.0` | Cloud Run injects `PORT=8080`; override only for local testing.                  |
 

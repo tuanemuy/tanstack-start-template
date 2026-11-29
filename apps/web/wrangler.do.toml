@@ -24,7 +24,7 @@ APP_URL = "http://localhost:8787"
 # drain policy is the shared `processOutboxEvents`.
 OUTBOX_BATCH_SIZE = "100"
 OUTBOX_LEASE_MS = "300000"   # crash-recovery window for an alarm that died mid-claim
-OUTBOX_MAX_ATTEMPTS = "2"    # publish attempts before quarantine
+OUTBOX_MAX_ATTEMPTS = "2"    # relay attempts before quarantine
 OUTBOX_RETENTION_MS = "604800000"   # 7 days
 
 [[durable_objects.bindings]]
@@ -63,8 +63,8 @@ script_name = "tanstack-start-template-do"
 queue = "tanstack-start-template-do-events"
 max_batch_size = 25
 max_batch_timeout = 30 # seconds
-# Handler budget: `1 + max_retries` deliveries before the DLQ. Failed
-# publishes are the relay's own budget (`OUTBOX_MAX_ATTEMPTS`).
+# `1 + max_retries` deliveries before the DLQ. The relay's own failures
+# are a separate budget (`OUTBOX_MAX_ATTEMPTS`).
 max_retries = 3
 dead_letter_queue = "tanstack-start-template-do-events-dlq"
 

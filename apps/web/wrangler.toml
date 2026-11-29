@@ -33,7 +33,7 @@ EVENTS_DLQ_NAME = "tanstack-start-template-events-dlq"
 # `readPruneTuning`. Values match the application-layer defaults.
 OUTBOX_BATCH_SIZE = "100"
 OUTBOX_LEASE_MS = "300000"   # 5 min — covers worst-case single-batch dispatch
-OUTBOX_MAX_ATTEMPTS = "2"    # publish attempts before quarantine
+OUTBOX_MAX_ATTEMPTS = "2"    # relay attempts before quarantine
 OUTBOX_RETENTION_MS = "604800000"   # 7 days
 
 # D1: aggregate writes and outbox rows are committed transactionally —
@@ -52,8 +52,8 @@ queue = "tanstack-start-template-events"
 queue = "tanstack-start-template-events"
 max_batch_size = 25
 max_batch_timeout = 30 # seconds
-# Handler budget: `1 + max_retries` deliveries before the DLQ. Failed
-# publishes are the relay's own budget (`OUTBOX_MAX_ATTEMPTS`).
+# `1 + max_retries` deliveries before the DLQ. The relay's own failures
+# are a separate budget (`OUTBOX_MAX_ATTEMPTS`).
 max_retries = 3
 dead_letter_queue = "tanstack-start-template-events-dlq"
 

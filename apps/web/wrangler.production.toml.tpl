@@ -29,7 +29,7 @@ EVENTS_QUEUE_NAME = "${EVENTS_QUEUE_NAME}"
 EVENTS_DLQ_NAME = "${DLQ_QUEUE_NAME}"
 OUTBOX_BATCH_SIZE = "100"
 OUTBOX_LEASE_MS = "300000"   # 5 min — covers worst-case single-batch dispatch
-OUTBOX_MAX_ATTEMPTS = "2"    # publish attempts before quarantine
+OUTBOX_MAX_ATTEMPTS = "2"    # relay attempts before quarantine
 OUTBOX_RETENTION_MS = "604800000"   # 7 days
 
 [[d1_databases]]

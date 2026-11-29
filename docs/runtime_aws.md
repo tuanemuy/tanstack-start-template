@@ -163,10 +163,10 @@ A message reaches the DLQ only after the consumer's redrive budget is exhausted;
 
 | Budget                        | Default | Source                                                     |
 | ----------------------------- | ------- | ---------------------------------------------------------- |
-| Relay publish attempts        | 2       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` env var     |
-| Consumer redrive attempts     | 5       | `deadLetterQueue.maxReceiveCount` in `appStack.ts`         |
+| Relay attempts per row        | 2       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` env var     |
+| Consumer deliveries           | 5       | `deadLetterQueue.maxReceiveCount` in `appStack.ts`         |
 
-The two budgets cover different failures: relay attempts are spent on publishes that failed, consumer attempts on handler runs that failed. The handler therefore sees a published message up to 5 times by default; a relay that dies between publishing and marking the row publishes it again. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of SQS until manually re-driven.
+The two budgets cover different failures: the relay's is spent on rows it fails to decode or publish, the consumer's on deliveries that fail. A published message is therefore delivered up to 5 times by default; a relay that dies between publishing and marking the row publishes it again. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of SQS until manually re-driven.
 
 ## Secrets
 
@@ -179,7 +179,7 @@ The two budgets cover different failures: relay attempts are spent on publishes 
 
 Rotation: a non-empty existing env value wins over the secret, so local overrides (e.g. `.env.aws` for migrations) keep working without unsetting the ARN. To force a refresh after rotation in a long-lived dev shell, unset the env var.
 
-The consumer / DLQ Lambdas can run with a read-only Turso token if you prefer least-privilege; mint a separate secret and split the `tursoAuthSecretArn` prop. The shipped CDK uses one full-access secret for simplicity.
+The DLQ Lambda can run with a read-only Turso token if you prefer least-privilege (the consumer writes `processed_events`); mint a separate secret and split the `tursoAuthSecretArn` prop. The shipped CDK uses one full-access secret for simplicity.
 
 ## Turso-specific notes
 
