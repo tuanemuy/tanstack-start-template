@@ -96,7 +96,7 @@ pnpm --filter @repo/web exec wrangler secret put MY_SECRET --config wrangler.sta
 pnpm --filter @repo/web exec wrangler secret put MY_SECRET --config wrangler.production.toml
 ```
 
-The outbox tuning variables (`OUTBOX_BATCH_SIZE`, `OUTBOX_LEASE_MS`, `OUTBOX_MAX_ATTEMPTS`, `OUTBOX_RETENTION_MS`) live in `[vars]`; their schema is shared with the other runtimes via `packages/core/src/application/di/env.ts`. Keep `OUTBOX_BATCH_SIZE` at 100 or below: the relay publishes a batch with one `sendBatch`, which takes at most 100 messages.
+The outbox tuning variables (`OUTBOX_BATCH_SIZE`, `OUTBOX_LEASE_MS`, `OUTBOX_MAX_ATTEMPTS`, `OUTBOX_RETENTION_MS`) live in `[vars]`; their schema is shared with the other runtimes via `packages/core/src/application/di/env.ts`. Keep `OUTBOX_BATCH_SIZE` at 100 or below: the relay publishes a batch with one `sendBatch`, which takes at most 100 messages (256 KB in total).
 
 ## Deployment
 
@@ -152,7 +152,7 @@ A message reaches the DLQ only after the consumer's budget is exhausted; a row t
 | Relay attempts per row       | 2       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` var      |
 | Consumer deliveries          | 4       | `1 + max_retries` from the `[[queues.consumers]]` block |
 
-The two budgets cover different failures: the relay's is spent on rows it fails to decode or publish, the consumer's on deliveries that fail. A published message is therefore delivered up to 4 times by default; a relay that dies between publishing and marking the row publishes it again. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of the queue until manually re-driven.
+The two budgets cover different failures: the relay's is spent on rows it fails to decode or publish, the consumer's on deliveries that fail. A relay that dies between publishing and marking the row publishes it again. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of the queue until manually re-driven.
 
 ## D1-specific behaviour and the libSQL diff
 

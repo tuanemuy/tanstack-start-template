@@ -28,7 +28,7 @@
 
 **Decision**: `WaitUntilRelayTrigger` 経由の relay は `maxIterations: 1`。残りは relay の Cron（既定の 10 バッチ）が拾う。
 
-**Consequences**: バッチを超える件数は最大で Cron の間隔だけ遅れる。打ち切られた行は lease が切れてから再送される。
+**Consequences**: 1 バッチを超える分は relay の Cron まで待ち、Cron の 1 回で送り切れない分はその次の回になる。打ち切られた行は lease が切れてから再送される。
 
 ## ADR-005: queue は wrangler の vars の名前で振り分ける
 

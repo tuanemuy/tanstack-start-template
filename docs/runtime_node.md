@@ -135,7 +135,7 @@ At most one kicked run is in flight; kicks that arrive meanwhile collapse into o
 
 ### Consumer handler
 
-`consumerHandler` is a required dependency on `createNodeWorkerRunner` so wiring is explicit at the type level. `apps/web/app/server.node.ts` passes an inline `async () => {}` as the template default — replace it with your application-specific subscriber. An event is recorded as processed only after the handler succeeds, and later deliveries of it are skipped. A failed handler leaves the outbox row to be retried with backoff, and the second failure quarantines it (`DEFAULT_MAX_ATTEMPTS`). The handler must be idempotent.
+`consumerHandler` is a required dependency on `createNodeWorkerRunner` so wiring is explicit at the type level. `apps/web/app/server.node.ts` passes an inline `async () => {}` as the template default — replace it with your application-specific subscriber. An event is recorded as processed only after the handler succeeds, and later deliveries of it are skipped. A failed delivery (the processed check, the handler or the record) leaves the outbox row to be retried with backoff, and the row's second failed attempt quarantines it (`DEFAULT_MAX_ATTEMPTS`). The handler must be idempotent.
 
 ## Migrations
 
