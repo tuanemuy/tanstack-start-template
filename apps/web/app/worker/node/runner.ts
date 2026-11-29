@@ -9,6 +9,7 @@ import {
 import type { WorkerContainer } from "@repo/core/application/di/types";
 import type { Logger } from "@repo/core/application/ports/logger";
 import type { RelayTrigger } from "@repo/core/application/ports/relayTrigger";
+import { consumeEvent } from "@repo/core/application/workers/consumeEvent";
 import {
   type EventDispatcher,
   type ProcessOutboxEventsOptions,
@@ -18,7 +19,6 @@ import {
   DEFAULT_OUTBOX_RETENTION_MS,
   pruneOutbox,
 } from "@repo/core/application/workers/outboxPrune";
-import type { DomainEvent } from "@repo/core/domain/common/event";
 
 export type NodeWorkerRunnerTuning = Readonly<{
   relayIntervalMs?: number;
@@ -46,7 +46,7 @@ const DEFAULT_RELAY_INTERVAL_MS = 60_000;
 const DEFAULT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Single-process orchestrator for the four CF workers (relay, consumer,
+ * Single-process orchestrator for the background roles (relay, consumer,
  * pruner, dlq). `start()` registers timers + signal handlers,
  * `relayTrigger.kick()` schedules an out-of-band relay tick collapsed
  * with concurrent kicks, `stop()` drains in-flight work and runs
@@ -68,23 +68,7 @@ export function createNodeWorkerRunner(
     tuning.outboxRetentionMs ?? DEFAULT_OUTBOX_RETENTION_MS;
 
   const consumerDispatch: EventDispatcher = createInMemoryQueueDispatcher({
-    handler: async (event: DomainEvent) => {
-      // Idempotency check before the handler keeps consumers from
-      // double-firing on redelivery.
-      const { alreadyProcessed } =
-        await container.idempotencyStore.markProcessed(event.id);
-      if (alreadyProcessed) {
-        container.logger.info(
-          `[queue] skipping redelivery of ${event.type} ${event.id}`,
-          { eventId: event.id },
-        );
-        return;
-      }
-      container.logger.info(`[queue] received ${event.type} ${event.id}`, {
-        event,
-      });
-      await handler(event);
-    },
+    handler: (event) => consumeEvent(container, event, handler),
     ...(tuning.consumerConcurrency !== undefined
       ? { concurrency: tuning.consumerConcurrency }
       : {}),

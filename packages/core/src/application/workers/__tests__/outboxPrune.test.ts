@@ -53,7 +53,8 @@ function makeContainer(overrides: Partial<WorkerContainer>): WorkerContainer {
     outboxRepository:
       overrides.outboxRepository ?? makeStubOutboxRepository({ deleted: 0 }),
     idempotencyStore: {
-      markProcessed: vi.fn(async () => ({ alreadyProcessed: false })),
+      isProcessed: vi.fn(async () => false),
+      markProcessed: vi.fn(async () => {}),
     },
     clock: overrides.clock ?? { now: () => new Date(0) },
     idGenerator: {

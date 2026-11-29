@@ -19,8 +19,8 @@ export type OutboxAlarmDeps = Readonly<{
 /**
  * One alarm invocation of the DO-local outbox: relay → prune → re-arm.
  *
- * This replaces three pieces of the sibling-Worker topology at once —
- * the relay Worker, its safety-net cron, and the pruner Worker. The
+ * This replaces three pieces of the D1 runtime at once — the relay
+ * behind a request, the relay cron, and the prune cron. The
  * platform guarantees alarm delivery and retries a throwing `alarm()`
  * handler with backoff, so no external cron is needed: the invariant is
  * that the alarm is armed whenever a pending outbox row exists (commit

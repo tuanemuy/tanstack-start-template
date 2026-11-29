@@ -27,17 +27,17 @@ See [`runtime_node.md`](./runtime_node.md) for the standalone Node runtime and [
 pnpm install
 cp apps/web/.env.aws.example apps/web/.env.aws
 # fill in DATABASE_URL (libsql://...), DATABASE_AUTH_TOKEN
-pnpm db:generate                    # generate SQL from the Drizzle schema
+pnpm db:generate:node               # generate SQL from the Drizzle schema
 pnpm db:migrate:aws                 # apply migrations to the Turso primary
 pnpm deploy:aws:synth               # cdk synth — sanity-check the stack
 pnpm deploy:aws:staging             # cdk deploy AppStack-staging
 ```
 
-Local dev does **not** simulate Lambda. Use `pnpm dev` (the Node runtime) for the inner loop; AWS-specific behaviour (SQS batching, async invoke, CloudFront cache) is verified in `staging`.
+Local dev does **not** simulate Lambda. Use `pnpm dev:node` (the Node runtime) for the inner loop; AWS-specific behaviour (SQS batching, async invoke, CloudFront cache) is verified in `staging`.
 
 ## Function matrix
 
-The stack ships five Lambdas per stage. Three of them (`relay`, `consumer`, `pruner`, `dlq`) share `apps/web/app/worker/aws/handlers.ts`; entry-point files under `apps/web/app/worker/aws/` are thin role-typed wrappers.
+The stack ships five Lambdas per stage. Four of them (`relay`, `consumer`, `pruner`, `dlq`) share `apps/web/app/worker/aws/handlers.ts`; entry-point files under `apps/web/app/worker/aws/` are thin role-typed wrappers.
 
 | Lambda     | Trigger                                                  | Responsibility                                              |
 | ---------- | -------------------------------------------------------- | ----------------------------------------------------------- |
@@ -74,9 +74,9 @@ The schema is declared in `packages/core/src/application/di/serverAws.ts` and va
 | `RELAY_FUNCTION_NAME`             | relay/app| Relay Lambda function name for async self-invoke and request-path kick.              |
 | `DATABASE_AUTH_TOKEN_SECRET_ARN`  | no       | Secrets Manager ARN. When set, the boot loader fetches the secret and populates `DATABASE_AUTH_TOKEN` before the libSQL client is constructed. |
 | `AWS_REGION`                      | no       | Set by Lambda automatically. Explicit only for local `migrate.aws` invocations.      |
-| `OUTBOX_BATCH_SIZE`               | no       | Max outbox rows claimed per relay tick. Default `25`.                                |
-| `OUTBOX_LEASE_MS`                 | no       | Lease window (ms) before a stuck claim becomes reclaimable. Default `30000`.         |
-| `OUTBOX_MAX_ATTEMPTS`             | no       | Per-event max relay attempts before quarantine. Default `3`.                         |
+| `OUTBOX_BATCH_SIZE`               | no       | Max outbox rows claimed per relay tick. Default `100`.                               |
+| `OUTBOX_LEASE_MS`                 | no       | Lease window (ms) before a stuck claim becomes reclaimable. Default `300000`.        |
+| `OUTBOX_MAX_ATTEMPTS`             | no       | Per-event max relay attempts before quarantine. Default `2`.                         |
 | `OUTBOX_RETENTION_MS`             | no       | Retention window before processed rows are pruned. Default `604800000` (7 days).     |
 
 `apps/web/.env.aws` is gitignored and used only by local scripts (`pnpm db:migrate:aws`). Deployed Lambdas read their env from CDK.
@@ -126,7 +126,7 @@ The `app` Lambda picks up the freshly-built `apps/web/dist/server/server.aws.js`
 ## Migrations
 
 ```bash
-pnpm db:generate              # drizzle-kit generate (alias of db:generate:node)
+pnpm db:generate:node         # drizzle-kit generate
 pnpm db:migrate:aws           # tsx apps/web/scripts/migrate.aws.ts — applies libSQL migrations to Turso
 ```
 
@@ -159,14 +159,14 @@ The relay also self-chains via `lambda:Invoke` when a tick drains a saturated ba
 
 ## Retry budget
 
-A message reaches the DLQ only after **both** retry budgets are exhausted:
+A message reaches the DLQ only after the consumer's redrive budget is exhausted; a row the relay cannot publish is quarantined instead:
 
 | Budget                        | Default | Source                                                     |
 | ----------------------------- | ------- | ---------------------------------------------------------- |
-| Relay publish attempts        | 3       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` env var     |
-| Consumer redrive attempts     | 5       | `deadLetterQueue.maxReceiveCount` in `appStack.ts`         |
+| Relay attempts per row        | 2       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` env var     |
+| Consumer deliveries           | 5       | `deadLetterQueue.maxReceiveCount` in `appStack.ts`         |
 
-The user-visible attempt count is the **product** of those numbers (15 by default), so adjust them together when tuning. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of SQS until manually re-driven.
+The two budgets cover different failures: the relay's is spent on rows it fails to decode or publish, the consumer's on deliveries that fail. A relay that dies between publishing and marking the row publishes it again. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of SQS until manually re-driven.
 
 ## Secrets
 
@@ -179,7 +179,7 @@ The user-visible attempt count is the **product** of those numbers (15 by defaul
 
 Rotation: a non-empty existing env value wins over the secret, so local overrides (e.g. `.env.aws` for migrations) keep working without unsetting the ARN. To force a refresh after rotation in a long-lived dev shell, unset the env var.
 
-The consumer / DLQ Lambdas can run with a read-only Turso token if you prefer least-privilege; mint a separate secret and split the `tursoAuthSecretArn` prop. The shipped CDK uses one full-access secret for simplicity.
+The DLQ Lambda can run with a read-only Turso token if you prefer least-privilege (the consumer writes `processed_events`); mint a separate secret and split the `tursoAuthSecretArn` prop. The shipped CDK uses one full-access secret for simplicity.
 
 ## Turso-specific notes
 

@@ -80,25 +80,28 @@ export type ProcessOutboxEventsOptions = {
   // The loop terminates as soon as a batch yields zero successful
   // dispatches (no more ready rows, or every claimed row failed) or
   // this cap is reached. Set to 1 to preserve single-batch semantics.
-  // The cap exists so a Service-Binding-triggered run cannot exceed
-  // Workers CPU budgets when the outbox has a large backlog — the
-  // safety-net cron picks up the rest on the next tick.
+  // The cap exists so a run cannot exceed the runtime's execution
+  // budget when the outbox has a large backlog — the safety-net cron or
+  // timer picks up the rest on the next tick.
   maxIterations?: number;
 };
 
-// Stable diagnostic id for the relay worker. Evaluated once at module
-// load (i.e. per isolate), so successive ticks on the same isolate
-// share the same `claimed_by` value. UUIDv4 is sufficient — this id is
-// never used as a domain key, only for log correlation and lease
-// attribution.
-const RELAY_WORKER_ID = crypto.randomUUID();
+// Stable diagnostic id for the relay worker, minted once per isolate so
+// successive ticks share the same `claimed_by` value. UUIDv4 is
+// sufficient — this id is never used as a domain key, only for log
+// correlation and lease attribution. Minted on first use: workerd
+// refuses to start a Worker that generates random values at module load.
+let relayWorkerId: string | undefined;
+const defaultWorkerId = (): string => {
+  relayWorkerId ??= crypto.randomUUID();
+  return relayWorkerId;
+};
 
 export const DEFAULT_BATCH_SIZE = 100;
-// Quarantine after 2 publish attempts. The consumer-side queue then
-// owns redelivery (`max_retries` in wrangler.toml [env.consumer]), so
-// the total user-visible retry count is the product of the two — keep
-// this low to avoid the multiplication producing surprising attempt
-// counts.
+// Quarantine after 2 failed attempts to decode and dispatch a row. Behind a
+// queue, dispatching is publishing, and redelivering a failed delivery is the
+// queue's own budget, set in its configuration.
+// In-process (Node), the dispatch is the delivery, so its failures count here.
 export const DEFAULT_MAX_ATTEMPTS = 2;
 export const DEFAULT_LEASE_MS = 5 * 60 * 1000; // 5 min
 export const DEFAULT_MAX_ITERATIONS = 10;
@@ -194,7 +197,7 @@ async function processOutboxBatch(
   const backoffMs = options.backoffMs ?? defaultBackoffMs;
   const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
   const { logger, clock, outboxRepository } = container;
-  const workerId = options.workerId ?? RELAY_WORKER_ID;
+  const workerId = options.workerId ?? defaultWorkerId();
 
   const now = clock.now();
   const entries = await outboxRepository.claimPending({

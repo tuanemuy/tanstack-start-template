@@ -18,11 +18,9 @@ import type {
  */
 
 /**
- * Single reference scope for the template's one global todo list. A
- * real multi-tenant app derives this from the authenticated principal
- * (`user:{id}`, `workspace:{id}`, …) so each tenant gets its own DO —
- * and with it structural isolation: there is no cross-tenant query to
- * forget a WHERE clause on.
+ * Single reference scope for the template's one global todo list.
+ * Deriving it per tenant does not by itself split the app: see "Scaling
+ * to multiple tenants" in `docs/runtime_cloudflare_do.md`.
  */
 export const DEFAULT_TODO_SCOPE = "default";
 
@@ -82,7 +80,8 @@ export interface TodoStateClient {
   findTodoById(id: string): Promise<TodoStateRow | null>;
   findTodoPage(pagination: Pagination): Promise<PaginationResult<TodoStateRow>>;
   commit(request: CommitRequest): Promise<CommitResult>;
-  markEventProcessed(id: string): Promise<{ alreadyProcessed: boolean }>;
+  isEventProcessed(id: string): Promise<boolean>;
+  markEventProcessed(id: string): Promise<void>;
   /** Re-arm the outbox alarm — operator escape hatch after manual row edits. */
   kickRelay(): Promise<void>;
 }

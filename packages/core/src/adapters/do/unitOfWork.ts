@@ -28,8 +28,8 @@ import { DoTodoRepository } from "./todoRepository";
  * so a conflict is attributed to the exact write that lost.
  *
  * There is no relay trigger here: committing events arms the DO's own
- * alarm inside the same RPC, which replaces the Service-Binding kick
- * and the safety-net cron of the sibling-Worker topology.
+ * alarm inside the same RPC, which replaces the D1 runtime's relay
+ * behind a request and its relay cron.
  */
 export class DoUnitOfWorkProvider implements UnitOfWorkProvider {
   constructor(

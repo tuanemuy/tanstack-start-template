@@ -2,13 +2,23 @@ import type {
   ExecutionContext,
   MessageBatch,
   Queue,
+  ScheduledController,
 } from "@cloudflare/workers-types";
+import { WaitUntilRelayTrigger } from "@repo/core/adapters/cloudflare/waitUntilRelayTrigger";
 import {
+  createRequestContainer,
   createWorkerContainer,
   readPruneTuning,
   readRelayTuning,
+  readRequestServerConfig,
   type ServerEnv,
 } from "@repo/core/application/di/serverCloudflare";
+import type { RequestContainer } from "@repo/core/application/di/types";
+import { ConsoleLogger } from "@repo/core/application/ports/logger";
+import {
+  consumeEvent,
+  type EventHandler,
+} from "@repo/core/application/workers/consumeEvent";
 import {
   type EventDispatcher,
   type ProcessOutboxEventsOptions,
@@ -20,28 +30,35 @@ import {
 } from "@repo/core/application/workers/outboxPrune";
 import type { DomainEvent } from "@repo/core/domain/common/event";
 
-export type RelayEnv = ServerEnv &
+/**
+ * Bindings of the one Worker that serves the request path, both queues
+ * and the cron triggers. The queue names repeat the `[[queues.*]]`
+ * entries of the wrangler config so `queue()` can tell them apart.
+ */
+export type WorkerEnv = ServerEnv &
   Readonly<{
     EVENTS_QUEUE: Queue<DomainEvent>;
+    EVENTS_QUEUE_NAME: string;
+    EVENTS_DLQ_NAME: string;
   }>;
 
-export type PrunerEnv = ServerEnv;
+// `[triggers] crons` of the wrangler config must list exactly these.
+export const RELAY_CRON = "*/5 * * * *";
+export const PRUNE_CRON = "0 3 * * *";
 
-export type ConsumerEnv = ServerEnv;
-
-export type DlqEnv = ServerEnv;
+// `waitUntil` is cancelled 30 seconds after the response, so the relay
+// behind a request drains one batch; the cron takes the backlog.
+const REQUEST_RELAY_MAX_ITERATIONS = 1;
 
 /**
  * `sendBatch` is all-or-nothing — on rejection every event is reported
  * as a failure so `processOutboxEvents` reschedules the whole batch
  * uniformly rather than splitting success/failure mid-flight.
  *
- * `override` lets tests / programmatic callers bypass the env-derived
- * tuning. In production both entry points (cron + Service Binding fetch)
- * pass nothing and the values come from `[env.relay.vars]`.
+ * `override` bypasses the env-derived tuning (`[vars]`).
  */
 export async function runRelayTick(
-  env: RelayEnv,
+  env: WorkerEnv,
   override?: ProcessOutboxEventsOptions,
 ): Promise<{ processed: number }> {
   const container = createWorkerContainer(env);
@@ -68,39 +85,60 @@ export async function runRelayTick(
 }
 
 /**
+ * Request-path container: committed events are relayed under `waitUntil`,
+ * without holding up the response.
+ */
+export function createWorkerRequestContainer(
+  env: WorkerEnv,
+  ctx: Pick<ExecutionContext, "waitUntil">,
+): RequestContainer {
+  const relayTrigger = new WaitUntilRelayTrigger(
+    (promise) => ctx.waitUntil(promise),
+    () => runRelayTick(env, { maxIterations: REQUEST_RELAY_MAX_ITERATIONS }),
+    ConsoleLogger,
+  );
+  return createRequestContainer(readRequestServerConfig(env, relayTrigger));
+}
+
+/**
  * Quarantined rows (`failed_at IS NOT NULL`) are intentionally
  * preserved for operator inspection.
  */
 export async function runPruneTick(
-  env: PrunerEnv,
+  env: WorkerEnv,
   override?: Partial<PruneOutboxOptions>,
 ): Promise<{ deleted: number }> {
   const container = createWorkerContainer(env);
   return pruneOutbox(container, { ...readPruneTuning(env), ...override });
 }
 
-export async function handleQueue(
+export async function handleScheduled(
+  controller: Pick<ScheduledController, "cron">,
+  env: WorkerEnv,
+): Promise<void> {
+  switch (controller.cron) {
+    case RELAY_CRON:
+      await runRelayTick(env);
+      return;
+    case PRUNE_CRON:
+      await runPruneTick(env);
+      return;
+    default:
+      ConsoleLogger.error(`[cron] no task for "${controller.cron}"`, {
+        cron: controller.cron,
+      });
+  }
+}
+
+export async function handleEvents(
   batch: MessageBatch<DomainEvent>,
-  env: ConsumerEnv,
-  _ctx: ExecutionContext,
+  env: WorkerEnv,
+  handle?: EventHandler,
 ): Promise<void> {
   const container = createWorkerContainer(env);
   for (const message of batch.messages) {
     try {
-      const { alreadyProcessed } =
-        await container.idempotencyStore.markProcessed(message.body.id);
-      if (alreadyProcessed) {
-        container.logger.info(
-          `[queue] skipping redelivery of ${message.body.type} ${message.body.id}`,
-          { eventId: message.body.id },
-        );
-        message.ack();
-        continue;
-      }
-      container.logger.info(
-        `[queue] received ${message.body.type} ${message.body.id}`,
-        { event: message.body },
-      );
+      await consumeEvent(container, message.body, handle);
       message.ack();
     } catch (error) {
       container.logger.error(
@@ -119,8 +157,7 @@ export async function handleQueue(
  */
 export async function handleDlq(
   batch: MessageBatch<DomainEvent>,
-  env: DlqEnv,
-  _ctx: ExecutionContext,
+  env: WorkerEnv,
 ): Promise<void> {
   const container = createWorkerContainer(env);
   for (const message of batch.messages) {
@@ -134,5 +171,28 @@ export async function handleDlq(
       },
     );
     message.ack();
+  }
+}
+
+export async function handleQueue(
+  batch: MessageBatch<DomainEvent>,
+  env: WorkerEnv,
+  handle?: EventHandler,
+): Promise<void> {
+  switch (batch.queue) {
+    case env.EVENTS_QUEUE_NAME:
+      await handleEvents(batch, env, handle);
+      return;
+    case env.EVENTS_DLQ_NAME:
+      await handleDlq(batch, env);
+      return;
+    default:
+      // Not an ack: nothing handled these. Retries are bounded, though —
+      // after `max_retries` the events queue dead-letters them, and the
+      // DLQ, having no further target, deletes them.
+      ConsoleLogger.error(`[queue] unknown queue "${batch.queue}"`, {
+        queue: batch.queue,
+      });
+      batch.retryAll();
   }
 }

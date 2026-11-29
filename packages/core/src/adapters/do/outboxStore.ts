@@ -25,8 +25,8 @@ type OutboxDbRow = Readonly<{
 /**
  * DO-local implementation of `OutboxRepository`, consumed by the SAME
  * `processOutboxEvents` relay worker the other runtimes use — the swap
- * is "where the relay runs" (the DO's alarm instead of a sibling
- * Worker), not the drain policy.
+ * is "where the relay runs" (the DO's alarm instead of a Worker
+ * handler), not the drain policy.
  *
  * A Durable Object is single-threaded, so the claim/lease machinery is
  * not fighting concurrent workers here; it is kept because the port
@@ -172,8 +172,8 @@ export function nextOutboxWakeUpAt(sql: SqlExec, leaseMs: number): Date | null {
 
 /**
  * DO-local `processed_events`. The queue consumer Worker reaches this
- * via the DO's `markEventProcessed` RPC — the store lives with the
- * data it guards instead of in a shared database.
+ * via the DO's `isEventProcessed` / `markEventProcessed` RPCs — the
+ * store lives with the data it guards instead of in a shared database.
  */
 export class DoSqliteIdempotencyStore implements IdempotencyStore {
   constructor(
@@ -181,15 +181,19 @@ export class DoSqliteIdempotencyStore implements IdempotencyStore {
     private readonly clock: Clock,
   ) {}
 
-  async markProcessed(id: EventId): Promise<{ alreadyProcessed: boolean }> {
+  async isProcessed(id: EventId): Promise<boolean> {
     const rows = this.sql
-      .exec(
-        `INSERT INTO processed_events (id, processed_at) VALUES (?, ?)
-           ON CONFLICT (id) DO NOTHING RETURNING id`,
-        id,
-        this.clock.now().getTime(),
-      )
+      .exec("SELECT id FROM processed_events WHERE id = ?", id)
       .toArray();
-    return { alreadyProcessed: rows.length === 0 };
+    return rows.length > 0;
+  }
+
+  async markProcessed(id: EventId): Promise<void> {
+    this.sql.exec(
+      `INSERT INTO processed_events (id, processed_at) VALUES (?, ?)
+         ON CONFLICT (id) DO NOTHING`,
+      id,
+      this.clock.now().getTime(),
+    );
   }
 }

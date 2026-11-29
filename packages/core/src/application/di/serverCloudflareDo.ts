@@ -76,7 +76,7 @@ export type DoConsumerContainer = SharedDeps &
   }>;
 
 export function createDoConsumerContainer(
-  client: Pick<TodoStateClient, "markEventProcessed">,
+  client: Pick<TodoStateClient, "isEventProcessed" | "markEventProcessed">,
 ): DoConsumerContainer {
   return {
     ...buildSharedDeps(),

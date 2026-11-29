@@ -43,7 +43,7 @@ Fakes for repositories, the UoW, and the Clock are intentionally not kept.
 ## Real DB test (integration) policy
 
 - `pnpm test:integration:cf` runs D1/application/Cloudflare-worker tests against a **Workers isolate + Miniflare D1 binding** via `vitest-pool-workers`. `vitest.config.integration.ts` handles the pool configuration, and `packages/core/src/adapters/d1/__tests__/setup.ts` handles applying migrations and the `beforeEach` TRUNCATE.
-- `pnpm test:integration:node` runs libSQL adapter and Node worker-runner tests through `vitest.config.integration.node.ts`; each test owns an isolated temporary database.
+- `pnpm test:integration:node` runs the libSQL adapter, the Node worker runner, and the AWS / GCP consumer tests through `vitest.config.integration.node.ts`; each test owns an isolated temporary database.
 - `setupTestContainer()` (`packages/core/src/application/__tests__/helpers.ts`) returns a production-equivalent, D1-backed container from `env.DB`. Cross-test state cleanup is handled by the global setup, so the helper is just a factory + getter.
 - File names are `*.integration.test.ts`. The Node pool's `vitest.config.ts` excludes this pattern and runs only unit tests.
 - When writing tests that are conscious of concurrent / OCC, use patterns such as firing `run` simultaneously with `Promise.all` and observing `OptimisticLockFailure`. In D1's deferred-batch UoW, a race branches such that one side hits a CHECK violation on `_occ_guard` and the other gets an empty batch, so keep assertions loose enough to pass under either failure shape for stability.

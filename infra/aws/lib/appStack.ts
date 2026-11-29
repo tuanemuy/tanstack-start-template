@@ -1,6 +1,6 @@
 // Single-stack layout per stage (`AppStack-staging`, `AppStack-production`).
-// Mirrors the wrangler `[env.*]` pattern in CF: one declarative bundle of
-// every Lambda + queue + schedule + IAM grant for one environment.
+// One declarative bundle of every Lambda + queue + schedule + IAM grant
+// for one environment.
 //
 // Resources declared here:
 //   - 5 Lambda functions: app, relay, consumer, pruner, dlq

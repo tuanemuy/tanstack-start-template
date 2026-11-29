@@ -50,11 +50,13 @@ For the deeper rationale, see [`AGENTS.md`](AGENTS.md), [`docs/backend_implement
 
 The template ships **five reference runtime wirings** as worked examples of how the adapter and entry-point layers can be swapped while the inward layers stay intact:
 
-- **Node.js + libSQL** — single-process, no Docker or cloud account required. The data file lives at `apps/web/data/app.db`. This is the default for `pnpm dev` / `pnpm build` / `pnpm start`.
-- **Cloudflare Workers + D1 + Queues** — multi-worker, edge-distributed, managed queues. Reached via the `:cf` script suffix.
-- **Cloudflare Workers + Durable Objects + Queues** — a SQLite-backed DO owns the aggregate and a DO-local outbox relayed from its Alarm; no relay/pruner Workers, no cron, no D1. Reached via the `:do` script suffix.
+- **Cloudflare Workers + D1 + Queues** — the recommended standard and the default for `pnpm dev` / `pnpm build` / `pnpm start`. One Worker serves HTTP, the queues and the crons. Reached via the `:cf` script suffix too.
+- **Node.js + libSQL** — single-process, no Docker or cloud account required. The data file lives at `apps/web/data/app.db`. Reached via the `:node` script suffix.
+- **Cloudflare Workers + Durable Objects + Queues** — a SQLite-backed DO owns the aggregate and a DO-local outbox relayed from its Alarm; no cron, no D1. Reached via the `:do` script suffix.
 - **AWS Lambda + Turso + SQS** — Lambda entries and CDK infrastructure. Reached via the `:aws` script suffix.
 - **GCP Cloud Run + Turso + Pub/Sub** — one container image serving five roles, with Terraform examples. Reached via the `:gcp` script suffix.
+
+How to choose, and what D1 does not do for you: [`docs/storage_design.md`](docs/storage_design.md).
 
 **Pick one and delete the others** when you start a real project. Or, if you genuinely need multiple targets, keep them. The template does not assume you maintain a multi-runtime deployment.
 
@@ -70,14 +72,13 @@ Per-runtime operational guidance: [`docs/runtime_node.md`](docs/runtime_node.md)
 
 ## Quick Start
 
-The default scripts target the Node runtime.
+The default scripts target Cloudflare Workers + D1, run locally — no Cloudflare account is needed.
 
 ```bash
 pnpm install
-cp apps/web/.env.example apps/web/.env   # edit DATABASE_URL / APP_URL / PORT if needed
 pnpm db:generate           # generate SQL from the Drizzle schema
-pnpm db:migrate            # creates apps/web/data/app.db and applies SQL migrations
-pnpm dev                   # vite dev server on http://localhost:3000
+pnpm db:migrate            # apply it to the local D1
+pnpm dev                   # vite dev (workerd) on http://localhost:3000
 ```
 
 For a production build:
@@ -87,25 +88,25 @@ pnpm build
 pnpm start
 ```
 
-If you want to try the Cloudflare wiring instead, see [`docs/runtime_cloudflare.md`](docs/runtime_cloudflare.md).
+Deploying and operating it: [`docs/runtime_cloudflare.md`](docs/runtime_cloudflare.md). To run on Node instead, see [`docs/runtime_node.md`](docs/runtime_node.md).
 
 ## Development commands
 
 ```bash
-pnpm dev                         # alias of pnpm dev:node
-pnpm dev:node                    # vite dev (Node)
+pnpm dev                         # alias of pnpm dev:cf
 pnpm dev:cf                      # vite dev (Cloudflare / workerd)
+pnpm dev:node                    # vite dev (Node)
 pnpm dev:gcp                     # vite dev with the GCP server entry
 
-pnpm build                       # alias of pnpm build:node
-pnpm build:node
+pnpm build                       # alias of pnpm build:cf
 pnpm build:cf
+pnpm build:node
 pnpm build:aws
 pnpm build:gcp
 
-pnpm start                       # alias of pnpm start:node
+pnpm start                       # alias of pnpm start:cf
+pnpm start:cf                    # wrangler dev over the build output
 pnpm start:node                  # @hono/node-server
-pnpm start:cf                    # wrangler dev (top-level Worker)
 
 pnpm typecheck                   # tsc (TypeScript 7 native compiler)
 pnpm lint                        # Biome lint
@@ -129,10 +130,10 @@ pnpm typecheck && pnpm lint:fix && pnpm format
 The template ships no migrations — `schema.ts` is the artefact, and the SQL is yours to generate once the schema is yours. Commit what you generate from then on.
 
 ```bash
-pnpm db:generate                       # generate libSQL SQL (alias of db:generate:node)
-pnpm db:migrate                        # apply to local libSQL via Drizzle's programmatic migrator
-pnpm db:generate:cf                    # generate D1 SQL
-pnpm db:migrate:cf                     # wrangler d1 migrations apply (local D1)
+pnpm db:generate                       # generate D1 SQL (alias of db:generate:cf)
+pnpm db:migrate                        # wrangler d1 migrations apply, local D1 (alias of db:migrate:cf)
+pnpm db:generate:node                  # generate libSQL SQL
+pnpm db:migrate:node                   # apply to local libSQL via Drizzle's programmatic migrator
 ```
 
 For per-stage D1 migration management, see [`docs/runtime_cloudflare.md`](docs/runtime_cloudflare.md).

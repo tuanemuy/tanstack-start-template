@@ -1,3 +1,4 @@
+import type { EventHandler } from "@repo/core/application/workers/consumeEvent";
 import type {
   EventDispatcher,
   EventDispatchOutcome,
@@ -15,7 +16,7 @@ export type LocalMessage<T> = {
   retry(): void;
 };
 
-export type ConsumerHandler = (event: DomainEvent) => Promise<void>;
+export type ConsumerHandler = EventHandler;
 
 export type CreateInMemoryQueueDispatcherOptions = Readonly<{
   handler: ConsumerHandler;

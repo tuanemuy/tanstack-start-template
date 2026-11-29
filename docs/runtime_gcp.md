@@ -1,6 +1,6 @@
 # Runtime: GCP (Cloud Run + Turso + Pub/Sub)
 
-Production runtime for Google Cloud. The HTTP request path, the outbox relay, the Pub/Sub consumer, and the dead-letter sink all run as separate Cloud Run services from the same container image; `WORKER_ROLE` picks the role at start time. Turso (libSQL remote) is the database, so `packages/core/src/adapters/libsql/` is reused unchanged from the Node runtime.
+Production runtime for Google Cloud. The HTTP request path, the outbox relay, the Pub/Sub consumer, the pruner, and the dead-letter sink all run as separate Cloud Run services from the same container image; `WORKER_ROLE` picks the role at start time. Turso (libSQL remote) is the database, so `packages/core/src/adapters/libsql/` is reused unchanged from the Node runtime.
 
 See [`runtime_node.md`](./runtime_node.md) for the local-development single-process variant, [`runtime_cloudflare.md`](./runtime_cloudflare.md) for the Workers runtime, and the [GCP plan](./plan_runtime_gcp.md) for the design rationale.
 
@@ -57,14 +57,14 @@ For local container runs, pass `--env-file=apps/web/.env.gcp` to `docker run` (o
 | `DATABASE_URL`                    | all roles                   | —       | libSQL URL (`libsql://...` for Turso).                                                        |
 | `DATABASE_AUTH_TOKEN`             | all roles                   | —       | Turso bearer token. Prefer Secret Manager via `DATABASE_AUTH_TOKEN_SECRET_NAME`.              |
 | `APP_URL`                         | all roles                   | —       | Public origin for absolute-URL building.                                                      |
-| `WORKER_ROLE`                     | all roles                   | `app`   | One of `app`, `relay`, `consumer`, `dlq`. Drives the role dispatch in `server.gcp.ts`.        |
+| `WORKER_ROLE`                     | all roles                   | `app`   | One of `app`, `relay`, `consumer`, `pruner`, `dlq`. Drives the role dispatch in `server.gcp.ts`. |
 | `GCP_PROJECT_ID`                  | `relay`                     | (auto)  | Pub/Sub client project. Defaults to the Cloud Run metadata server.                            |
 | `EVENTS_TOPIC`                    | `relay`                     | —       | Pub/Sub topic the relay publishes to (no `projects/...` prefix).                              |
 | `RELAY_URL`                       | `app`                       | —       | Relay Cloud Run URL. Used by the `app` service after each UoW commit. The relay self-chain is disabled on GCP (see [Relay trigger model](#relay-trigger-model)); leaving `RELAY_URL` unset on the relay role is intentional. |
 | `DATABASE_AUTH_TOKEN_SECRET_NAME` | optional                    | —       | Secret Manager version name. When set, the boot loader fetches it into `DATABASE_AUTH_TOKEN`. |
 | `OUTBOX_BATCH_SIZE`               | optional                    | `100`   | Max outbox rows claimed per relay tick.                                                       |
 | `OUTBOX_LEASE_MS`                 | optional                    | `300000`| Lease window before a stuck claim becomes reclaimable.                                        |
-| `OUTBOX_MAX_ATTEMPTS`             | optional                    | `2`     | Per-event publish attempts before quarantine.                                                 |
+| `OUTBOX_MAX_ATTEMPTS`             | optional                    | `2`     | Per-event relay attempts before quarantine.                                                   |
 | `OUTBOX_RETENTION_MS`             | optional                    | `604800000` | Retention before processed outbox rows are pruned.                                        |
 | `PORT` / `HOSTNAME`               | optional                    | `8080` / `0.0.0.0` | Cloud Run injects `PORT=8080`; override only for local testing.                  |
 
@@ -115,14 +115,14 @@ Pub/Sub push subscriptions wrap each message in this envelope:
 }
 ```
 
-`apps/web/app/worker/gcp/consumer.ts` decodes the envelope, runs the same `parseEvent` round-trip the AWS consumer uses (so `occurredAt` is rehydrated to a `Date` and value-object construction re-runs), then writes the idempotency marker. A 204 acks, a 5xx nacks and Pub/Sub redrives — once the dead-letter policy threshold is exceeded the message lands on `events-dlq` and the `dlq` service logs it.
+`apps/web/app/worker/gcp/consumer.ts` decodes the envelope, runs the same `parseEvent` round-trip the AWS consumer uses (so `occurredAt` is rehydrated to a `Date` and value-object construction re-runs), then handles it through `consumeEvent`, which records the event only after it succeeds. A 204 acks, a 5xx nacks and Pub/Sub redrives — once the dead-letter policy threshold is exceeded the message lands on `events-dlq` and the `dlq` service logs it.
 
 ## Migrations
 
 Turso is SQLite-compatible, so the libSQL Drizzle migration set works as-is:
 
 ```bash
-pnpm db:generate        # drizzle-kit generate → packages/core/src/adapters/libsql/migrations/
+pnpm db:generate:node   # drizzle-kit generate → packages/core/src/adapters/libsql/migrations/
 pnpm db:migrate:gcp     # tsx apps/web/scripts/migrate.gcp.ts against DATABASE_URL/DATABASE_AUTH_TOKEN
 ```
 
@@ -141,7 +141,7 @@ The Turso URL (`DATABASE_URL`) is treated as low-sensitivity and lives as a plai
 
 The GCP runtime is not meant to be run end-to-end locally — Pub/Sub push delivery in particular needs an external HTTP target the emulator can reach. Two reasonable strategies:
 
-- **Default: keep using the Node runtime for local dev.** `pnpm dev` (Node, single-process) covers everything the GCP runtime does. The container shape and Pub/Sub plumbing only matter at staging time.
+- **Default: keep using the Node runtime for local dev.** `pnpm dev:node` (Node, single-process) covers everything the GCP runtime does. The container shape and Pub/Sub plumbing only matter at staging time.
 - **Container parity loop:** `docker build -f apps/web/Dockerfile.gcp -t local/server . && docker run -p 8080:8080 --env-file apps/web/.env.gcp local/server` boots the app role against the remote Turso DB. The relay / consumer roles can be exercised by `curl`-ing them with a mock Pub/Sub envelope.
 
 For the Pub/Sub emulator, run `gcloud beta emulators pubsub start --host-port=0.0.0.0:8085` and set `PUBSUB_EMULATOR_HOST=localhost:8085` for the relay process; the consumer side still needs you to manually craft `POST /` calls.

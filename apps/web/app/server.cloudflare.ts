@@ -2,15 +2,21 @@
 // the import does not leak into the client bundle through server-fn
 // dynamic imports traced by vite.
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ExecutionContext } from "@cloudflare/workers-types";
+import type {
+  ExecutionContext,
+  MessageBatch,
+  ScheduledController,
+} from "@cloudflare/workers-types";
 import { installContainerStore } from "@repo/core/application/di/containerStore";
-import {
-  createRequestContainer,
-  readRequestServerConfig,
-  type ServerEnv,
-} from "@repo/core/application/di/serverCloudflare";
 import type { RequestContainer } from "@repo/core/application/di/types";
+import type { DomainEvent } from "@repo/core/domain/common/event";
 import { default as defaultEntry } from "@tanstack/react-start/server-entry";
+import {
+  createWorkerRequestContainer,
+  handleQueue,
+  handleScheduled,
+  type WorkerEnv,
+} from "@/worker/cloudflare/handlers";
 
 // SSR and RSC are separate module graphs in the same isolate; pin the
 // ALS on `globalThis` (and on `import.meta.hot.data` for HMR) so both
@@ -32,15 +38,22 @@ if (import.meta.hot) {
 }
 installContainerStore({ getStore: () => storage.getStore() });
 
-export type AppEnv = ServerEnv;
-
 export default {
   async fetch(
     request: Request,
-    env: AppEnv,
+    env: WorkerEnv,
     ctx: ExecutionContext,
   ): Promise<Response> {
-    const container = createRequestContainer(readRequestServerConfig(env, ctx));
+    const container = createWorkerRequestContainer(env, ctx);
     return storage.run(container, async () => defaultEntry.fetch(request));
+  },
+  async queue(batch: MessageBatch<DomainEvent>, env: WorkerEnv): Promise<void> {
+    await handleQueue(batch, env);
+  },
+  async scheduled(
+    controller: ScheduledController,
+    env: WorkerEnv,
+  ): Promise<void> {
+    await handleScheduled(controller, env);
   },
 };
