@@ -131,7 +131,7 @@ When the `busy_timeout` wait on another process runs out, the write fails with `
 - Registers the two intervals and `process.on("SIGTERM" | "SIGINT", …)` handlers.
 - Returns synchronously; the timers `unref` so short-lived scripts and tests can exit naturally.
 
-Concurrent kicks are collapsed: the periodic fallback and request-path kicks share one in-flight slot, so the same outbox row is never claimed twice in the same tick. Lease semantics still apply across process restarts — a crashed worker's claim is reclaimable once the lease (5 minutes) lapses.
+Concurrent request-path kicks are collapsed into one in-flight run. The periodic fallback runs on its own and may overlap it; the claim keeps the two from taking the same outbox row. Lease semantics still apply across process restarts — a crashed worker's claim is reclaimable once the lease (5 minutes) lapses.
 
 ### Consumer handler
 

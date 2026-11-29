@@ -48,7 +48,7 @@ export const PRUNE_CRON = "0 3 * * *";
 
 // `waitUntil` is cancelled 30 seconds after the response, so the relay
 // behind a request drains one batch; the cron takes the backlog.
-const POST_RESPONSE_MAX_ITERATIONS = 1;
+const REQUEST_RELAY_MAX_ITERATIONS = 1;
 
 /**
  * `sendBatch` is all-or-nothing — on rejection every event is reported
@@ -94,7 +94,7 @@ export function createWorkerRequestContainer(
 ): RequestContainer {
   const relayTrigger = new WaitUntilRelayTrigger(
     (promise) => ctx.waitUntil(promise),
-    () => runRelayTick(env, { maxIterations: POST_RESPONSE_MAX_ITERATIONS }),
+    () => runRelayTick(env, { maxIterations: REQUEST_RELAY_MAX_ITERATIONS }),
     ConsoleLogger,
   );
   return createRequestContainer(readRequestServerConfig(env, relayTrigger));

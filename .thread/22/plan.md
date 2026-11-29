@@ -49,8 +49,8 @@
 | AC5 | `docs/backend_implementation_example.md` が「処理済みか確かめる → 処理 → 成功後に記録」の順序と、重複して走り得る（処理は冪等であること）を述べ、実装と一致する | 差分の読み |
 | AC6 | D1 版は 1 つの Worker（`apps/web/app/server.cloudflare.ts`）が HTTP、events queue、DLQ、Cron を受ける。DLQ の配送は consumer の処理を走らせず、ログを出して ack する。再試行を使い切った配送は DLQ に移る。queue 名に stage の接尾辞が付いても振り分けが成り立つ。兄弟 Worker のエントリ・wrangler の `[env.*]`・Service Binding・role ごとの deploy script は無い。local / staging / production の wrangler 設定がそろい、`deploy:{staging,production}:dry` がその stage の設定で build したものを出す | 自動テスト（振り分け、設定とコードの対応）、コマンド出力（ダミー値で展開した tpl で dry-run） |
 | AC7 | ローカルで実際に Worker を起動すると、todo の作成 → outbox → events queue → consumer のログまでが 1 プロセスで流れる。Cron の手動起動で relay と prune が走る | コマンド出力 |
-| AC8 | イベントを集めた UoW の確定後、応答を返した後の relay が `ctx.waitUntil` で走る。イベントの無い UoW と確定に失敗した UoW では走らない。この経路のバッチ回数は 1 回に絞る。relay の失敗はログに残り、応答に影響しない | 自動テスト、コマンド出力 |
-| AC9 | 応答後の relay が取りこぼした outbox の行を、Cron が送る。処理済みで保持期間（既定 7 日）を過ぎた行の prune も Cron が行い、保持期間内の処理済み行・未送信の行・隔離行は残る。relay と prune は別の Cron で、片方の失敗がもう片方を止めない | 自動テスト、コマンド出力 |
+| AC8 | イベントを集めた UoW の確定後、relay が応答を待たせずに `ctx.waitUntil` で走る。イベントの無い UoW と確定に失敗した UoW では走らない。この経路のバッチ回数は 1 回に絞る。relay の失敗はログに残り、応答に影響しない | 自動テスト、コマンド出力 |
+| AC9 | リクエストの relay が取りこぼした outbox の行を、Cron が送る。処理済みで保持期間（既定 7 日）を過ぎた行の prune も Cron が行い、保持期間内の処理済み行・未送信の行・隔離行は残る。relay と prune は別の Cron で、片方の失敗がもう片方を止めない | 自動テスト、コマンド出力 |
 | AC10 | リポジトリのルートと `apps/web` の `pnpm dev` / `build` / `start` が D1 版を動かす。`db:generate` / `db:migrate` の既定も D1 で、README の手順どおりに起動して todo の追加・切り替え・削除ができ、再読み込み後も残る。Node は `:node` 付きで動く。README / docs / AGENTS.md の既定の記述が一致する | browser、コマンド出力 |
 | AC11 | `docs/storage_design.md`（1 ページ程度）が R19–R26 をすべて述べ、記述がコードと Cloudflare の公式の上限に合っている | 差分の読み |
 | AC12 | `docs/runtime_cloudflare_do.md` が、scope の導出だけでは分割できず R27 の 4 つの設計が要ることを述べる。コードのコメントが逆を述べない | 差分の読み |

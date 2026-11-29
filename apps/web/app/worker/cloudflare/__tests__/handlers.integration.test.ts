@@ -33,8 +33,8 @@ import {
 
 // End-to-end integration of the Worker's handlers against a real D1
 // binding and a real Miniflare queue. Tests target the functions in
-// `../handlers` directly; `server.cloudflare.ts` only forwards to them
-// and is gated on TanStack Start's build pipeline.
+// `../handlers` directly; `server.integration.test.ts` covers the
+// entry that forwards to them.
 
 const EVENTS_QUEUE_NAME = "tanstack-start-template-events";
 const EVENTS_DLQ_NAME = "tanstack-start-template-events-dlq";

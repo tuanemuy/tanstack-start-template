@@ -13,7 +13,7 @@ import type { DomainEvent } from "@repo/core/domain/common/event";
 import { Todo } from "@repo/core/domain/todo/entity";
 import { describe, expect, it, vi } from "vitest";
 import worker from "../../../server.cloudflare";
-import { RELAY_CRON, type WorkerEnv } from "../handlers";
+import { PRUNE_CRON, RELAY_CRON, type WorkerEnv } from "../handlers";
 
 // The entry only forwards to `../handlers`; what can break here is a
 // handler that is not exported or not wired. TanStack Start's entry
@@ -53,6 +53,12 @@ const request = async (vars: WorkerEnv) => {
   return response;
 };
 
+const fire = (cron: string) =>
+  worker.scheduled(
+    { cron } as Parameters<typeof worker.scheduled>[0],
+    workerEnv,
+  );
+
 describe("server.cloudflare", () => {
   it("fetch serves within a request container that relays what it commits", async () => {
     const response = await request(workerEnv);
@@ -91,18 +97,21 @@ describe("server.cloudflare", () => {
           throw new Error("queue unavailable");
         },
       } as unknown as WorkerEnv["EVENTS_QUEUE"],
-      OUTBOX_MAX_ATTEMPTS: "5",
     };
     await request(rejecting);
     expect(await unsentCount()).toBe(1);
     // The failed attempt backed the row off; make it due again.
     await getDatabase(env.DB).update(outboxEvents).set({ nextAttemptAt: null });
 
-    await worker.scheduled(
-      { cron: RELAY_CRON } as Parameters<typeof worker.scheduled>[0],
-      workerEnv,
-    );
-
+    await fire(RELAY_CRON);
     expect(await unsentCount()).toBe(0);
+    expect(await outboxRows()).toHaveLength(1);
+
+    // Put the sent row past retention for the other cron to delete.
+    await getDatabase(env.DB)
+      .update(outboxEvents)
+      .set({ processedAt: new Date(0) });
+    await fire(PRUNE_CRON);
+    expect(await outboxRows()).toHaveLength(0);
   });
 });

@@ -159,14 +159,14 @@ The relay also self-chains via `lambda:Invoke` when a tick drains a saturated ba
 
 ## Retry budget
 
-A message reaches the DLQ only after **both** retry budgets are exhausted:
+A message reaches the DLQ only after the consumer's redrive budget is exhausted; a row the relay cannot publish is quarantined instead:
 
 | Budget                        | Default | Source                                                     |
 | ----------------------------- | ------- | ---------------------------------------------------------- |
 | Relay publish attempts        | 2       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` env var     |
 | Consumer redrive attempts     | 5       | `deadLetterQueue.maxReceiveCount` in `appStack.ts`         |
 
-The user-visible attempt count is the **product** of those numbers (10 by default), so adjust them together when tuning. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of SQS until manually re-driven.
+The user-visible attempt count is at most the **product** of those numbers (10 by default), so adjust them together when tuning. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of SQS until manually re-driven.
 
 ## Secrets
 
