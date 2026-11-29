@@ -5,7 +5,7 @@ Which runtime to keep, and what D1 does not do for you. The recommended standard
 ## Choosing a runtime
 
 - **D1 by default** ([`runtime_cloudflare.md`](./runtime_cloudflare.md)). One database per application; do not split it.
-- **Keep Node too if staging lives on a shared (rental) server** ([`runtime_node.md`](./runtime_node.md)). It is for trying the app out, not a guarantee of D1 behaviour: libSQL accepts statements D1 rejects. Check on D1 before going to production.
+- **Keep Node too if staging lives on a shared (rental) server** ([`runtime_node.md`](./runtime_node.md), [`infra/shared-server`](../infra/shared-server/README.md)). It is for trying the app out, not a guarantee of D1 behaviour: libSQL accepts statements D1 rejects. Check on D1 before going to production.
 - **Durable Objects when you have a reason that needs them** ([`runtime_cloudflare_do.md`](./runtime_cloudflare_do.md)). They are not a free way to shard: see [Scaling to multiple tenants](./runtime_cloudflare_do.md#scaling-to-multiple-tenants).
 
 The other runtimes stay as examples. Pick at the start of a project and delete the rest.
