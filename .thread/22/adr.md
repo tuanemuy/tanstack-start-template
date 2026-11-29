@@ -4,7 +4,7 @@
 
 **Decision**: `save` は列数から求めた行数ごとに INSERT を分け、同じ `PendingBatch` に積む。`finalize` は id の一覧を JSON 1 個で渡して `json_each` で展開する。
 
-**Consequences**: `save` は分割しても `db.batch()` 1 回なので原子性は変わらず、Drizzle の型付き INSERT のまま書ける。`finalize` は件数に関係なく 1 文になる。
+**Consequences**: `save` は分割しても `db.batch()` 1 回なので原子性は変わらず、Drizzle の型付き INSERT のまま書ける。`finalize` の成功した id の更新は件数に関係なく 1 文になる（失敗した行の更新は行ごとに 1 文）。
 
 ## ADR-002: 冪等の port は isProcessed / markProcessed の 2 操作にする
 
@@ -26,9 +26,9 @@
 
 **Context**: `ctx.waitUntil` は応答の 30 秒後に打ち切られる。
 
-**Decision**: `WaitUntilRelayTrigger` 経由の relay は `maxIterations: 1`。残りは relay の Cron（既定の 10 バッチ）が拾う。
+**Decision**: `WaitUntilRelayTrigger` 経由の relay は `maxIterations: 1`。残りは後の relay（次の書き込みリクエストか、最大 10 バッチの relay の Cron）が送る。
 
-**Consequences**: 1 バッチを超える分は relay の Cron まで待ち、Cron の 1 回で送り切れない分はその次の回になる。打ち切られた行は lease が切れてから再送される。
+**Consequences**: 1 バッチを超える分は、そのリクエストの relay では送られない。claim した後に打ち切られた行は lease が切れてから再送される。
 
 ## ADR-005: queue は wrangler の vars の名前で振り分ける
 
