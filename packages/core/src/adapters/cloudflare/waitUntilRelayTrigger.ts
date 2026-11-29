@@ -3,7 +3,8 @@ import type { RelayTrigger } from "@repo/core/application/ports/relayTrigger";
 
 /**
  * {@link RelayTrigger} for a Worker that relays its own outbox: `kick()`
- * runs `relay` under `ExecutionContext.waitUntil`, after the response.
+ * runs `relay` under `ExecutionContext.waitUntil`, without holding up the
+ * response.
  * A failure is logged and swallowed; the cron picks the rows up.
  */
 export class WaitUntilRelayTrigger implements RelayTrigger {

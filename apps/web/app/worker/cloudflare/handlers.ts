@@ -84,7 +84,10 @@ export async function runRelayTick(
   });
 }
 
-/** Request-path container: a committed event is relayed after the response. */
+/**
+ * Request-path container: committed events are relayed under `waitUntil`,
+ * without holding up the response.
+ */
 export function createWorkerRequestContainer(
   env: WorkerEnv,
   ctx: Pick<ExecutionContext, "waitUntil">,
@@ -184,7 +187,9 @@ export async function handleQueue(
       await handleDlq(batch, env);
       return;
     default:
-      // Retrying keeps the messages until the config names this queue.
+      // Not an ack: nothing handled these. Retries are bounded, though —
+      // after `max_retries` the events queue dead-letters them, and the
+      // DLQ, having no further target, deletes them.
       ConsoleLogger.error(`[queue] unknown queue "${batch.queue}"`, {
         queue: batch.queue,
       });

@@ -36,7 +36,7 @@
 
 **Decision**: `EVENTS_QUEUE_NAME` / `EVENTS_DLQ_NAME` を `[vars]` に置いて `batch.queue` と比べる。知らない queue は `retryAll()` する。
 
-**Consequences**: 名前の推測（接尾辞の判定）をしない。設定の食い違いはエラーログと再配送で表に出て、黙って ack されない。
+**Consequences**: 名前の推測（接尾辞の判定）をしない。設定の食い違いはエラーログに出て、黙って ack されない。再配送は `max_retries` までで、それを使い切った events queue のメッセージは DLQ に移り、DLQ のメッセージは削除される。食い違い自体は `wranglerConfig.test.ts` で防ぐ。
 
 ## ADR-006: deploy は WRANGLER_CONFIG を指定して build してから出す
 

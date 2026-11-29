@@ -59,7 +59,7 @@ For `pnpm dev:node` the vite dev server does not load `.env` files into `process
 | `OUTBOX_MAX_ATTEMPTS`     | no       | `2`                      | Per-event max attempts before quarantine (`failed_at` stamp).                                        |
 | `OUTBOX_RETENTION_MS`     | no       | `604800000` (7 days)     | Retention window before processed outbox rows are pruned.                                            |
 
-The outbox tuning variables are shared with the Cloudflare runtime; the schema is declared once in `packages/core/src/application/di/env.ts` and consumed by both `serverNode.ts` and the wrangler `[vars]` readers.
+The outbox tuning variables share their names and defaults with the Cloudflare runtime (`packages/core/src/application/di/env.ts`). `serverNode.ts` accepts them, but `server.node.ts` does not pass them to the worker runner, so setting one has no effect and the defaults above apply.
 
 ## The libSQL data file
 
@@ -120,7 +120,7 @@ When the `busy_timeout` wait on another process runs out, the write fails with `
 
 | Role     | Cloudflare (D1)                                | Node                                                                                                               |
 | -------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Relay    | `waitUntil` after the response + 5-minute cron | 60-second `setInterval` fallback + `InProcessRelayTrigger.kick()` from the request-path UoW (`setImmediate` fan)   |
+| Relay    | `waitUntil` behind the request + 5-minute cron | 60-second `setInterval` fallback + `InProcessRelayTrigger.kick()` from the request-path UoW (`setImmediate` fan)   |
 | Consumer | Queue subscriber                               | `InMemoryQueueDispatcher` — relay hands a decoded batch to the dispatcher, which invokes the consumer handler      |
 | Pruner   | Daily cron                                     | 24-hour `setInterval`                                                                                              |
 | DLQ      | Queue consumer of `events-dlq`                 | `processOutboxEvents` already logs `[outbox] quarantining event …` when `failed_at` is stamped — no separate sweep |
@@ -131,11 +131,11 @@ When the `busy_timeout` wait on another process runs out, the write fails with `
 - Registers the two intervals and `process.on("SIGTERM" | "SIGINT", …)` handlers.
 - Returns synchronously; the timers `unref` so short-lived scripts and tests can exit naturally.
 
-Concurrent kicks are collapsed: the periodic fallback and request-path kicks share one in-flight slot, so the same outbox row is never claimed twice in the same tick. Lease semantics still apply across process restarts — a crashed worker's claim is reclaimable once `OUTBOX_LEASE_MS` lapses.
+Concurrent kicks are collapsed: the periodic fallback and request-path kicks share one in-flight slot, so the same outbox row is never claimed twice in the same tick. Lease semantics still apply across process restarts — a crashed worker's claim is reclaimable once the lease (5 minutes) lapses.
 
 ### Consumer handler
 
-`consumerHandler` is a required dependency on `createNodeWorkerRunner` so wiring is explicit at the type level. `apps/web/app/server.node.ts` passes an inline `async () => {}` as the template default — replace it with your application-specific subscriber. An event is recorded as processed only after the handler succeeds, and later deliveries of it are skipped. A failed handler leaves the outbox row to be retried with backoff until `OUTBOX_MAX_ATTEMPTS`, then quarantined. The handler must be idempotent.
+`consumerHandler` is a required dependency on `createNodeWorkerRunner` so wiring is explicit at the type level. `apps/web/app/server.node.ts` passes an inline `async () => {}` as the template default — replace it with your application-specific subscriber. An event is recorded as processed only after the handler succeeds, and later deliveries of it are skipped. A failed handler leaves the outbox row to be retried with backoff, and the second failure quarantines it (`DEFAULT_MAX_ATTEMPTS`). The handler must be idempotent.
 
 ## Migrations
 

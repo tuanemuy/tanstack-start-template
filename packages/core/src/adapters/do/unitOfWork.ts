@@ -29,7 +29,7 @@ import { DoTodoRepository } from "./todoRepository";
  *
  * There is no relay trigger here: committing events arms the DO's own
  * alarm inside the same RPC, which replaces the D1 runtime's relay
- * after the response and its relay cron.
+ * behind a request and its relay cron.
  */
 export class DoUnitOfWorkProvider implements UnitOfWorkProvider {
   constructor(

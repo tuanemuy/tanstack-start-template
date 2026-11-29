@@ -101,7 +101,7 @@ The `[[migrations]]` block (`new_sqlite_classes = ["TodoStateObject"]`) must acc
 | Store           | One D1 database per application                             | Per-scope DO SQLite                                     |
 | UoW atomicity   | Deferred `db.batch()` + `_occ_guard` CHECK abort            | Real `transactionSync`                                  |
 | OCC attribution | Post-abort probe re-evaluation                              | Per-statement `RETURNING` check (exact by construction) |
-| Relay trigger   | `waitUntil` after the response + 5-min cron                 | DO Alarm (guaranteed, platform-retried); no cron        |
+| Relay trigger   | `waitUntil` behind the request + 5-min cron                 | DO Alarm (guaranteed, platform-retried); no cron        |
 | Pruning         | Daily cron                                                  | Tail of every alarm tick                                |
 | Idempotency     | `processed_events` in D1                                    | `processed_events` in the DO, reached via RPC           |
 | Workers         | 1                                                           | 3 (app+DO / consumer / dlq)                             |

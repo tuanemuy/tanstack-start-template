@@ -274,7 +274,7 @@ describe("handleQueue — routing", () => {
   });
 });
 
-describe("createWorkerRequestContainer — relay after the response", () => {
+describe("createWorkerRequestContainer — relay behind the request", () => {
   const createTodos = async (workerVars: WorkerEnv, count: number) => {
     const ctx = createExecutionContext();
     const container = createWorkerRequestContainer(workerVars, ctx);

@@ -134,7 +134,7 @@ Queue parameters (`max_retries`, `max_batch_size`, `max_batch_timeout`) live in 
 
 ## Outbox relay and cron triggers
 
-A request that commits events relays them after its response, under `ctx.waitUntil`. The platform cancels that work 30 seconds after the response, so this path drains a single batch. The relay cron picks up whatever it missed — a failed or cancelled run, or a backlog — draining several batches per tick.
+A request that commits events relays them under `ctx.waitUntil`, without holding up its response. The platform cancels that work 30 seconds after the response, so this path drains a single batch. The relay cron picks up whatever it missed — a failed or cancelled run, or a backlog — draining several batches per tick.
 
 Local crons do not fire on their own. Trigger them against the running `pnpm dev` / `pnpm start`:
 
@@ -163,7 +163,7 @@ The SQLite schema and SQL are shared verbatim across runtimes — both adapters 
 | Transactional UoW             | `db.batch(stmts)` — pre-collected `PendingBatch`        | `db.batch(stmts)` — pre-collected `PendingBatch`                   |
 | Bound parameters per statement | 100                                                    | Far higher (SQLite's own limit)                                    |
 | Error mapping                 | Driver errors are parsed from message strings           | `LibsqlError.code` is a structured enum — more robust matching     |
-| Relay trigger                 | `WaitUntilRelayTrigger` (after the response)            | `InProcessRelayTrigger` (`setImmediate` in the same process)       |
+| Relay trigger                 | `WaitUntilRelayTrigger` (`ctx.waitUntil`)               | `InProcessRelayTrigger` (`setImmediate` in the same process)       |
 | Queue                         | Cloudflare Queues, durable                              | `InMemoryQueueDispatcher`, in-process only                         |
 | Cron                          | Cloudflare Cron Triggers                                | `setInterval` inside the runner                                    |
 | OCC `CHECK` constraints       | Shared — works identically                              | Shared — works identically                                         |

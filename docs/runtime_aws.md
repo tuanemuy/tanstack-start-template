@@ -74,9 +74,9 @@ The schema is declared in `packages/core/src/application/di/serverAws.ts` and va
 | `RELAY_FUNCTION_NAME`             | relay/app| Relay Lambda function name for async self-invoke and request-path kick.              |
 | `DATABASE_AUTH_TOKEN_SECRET_ARN`  | no       | Secrets Manager ARN. When set, the boot loader fetches the secret and populates `DATABASE_AUTH_TOKEN` before the libSQL client is constructed. |
 | `AWS_REGION`                      | no       | Set by Lambda automatically. Explicit only for local `migrate.aws` invocations.      |
-| `OUTBOX_BATCH_SIZE`               | no       | Max outbox rows claimed per relay tick. Default `25`.                                |
-| `OUTBOX_LEASE_MS`                 | no       | Lease window (ms) before a stuck claim becomes reclaimable. Default `30000`.         |
-| `OUTBOX_MAX_ATTEMPTS`             | no       | Per-event max relay attempts before quarantine. Default `3`.                         |
+| `OUTBOX_BATCH_SIZE`               | no       | Max outbox rows claimed per relay tick. Default `100`.                               |
+| `OUTBOX_LEASE_MS`                 | no       | Lease window (ms) before a stuck claim becomes reclaimable. Default `300000`.        |
+| `OUTBOX_MAX_ATTEMPTS`             | no       | Per-event max relay attempts before quarantine. Default `2`.                         |
 | `OUTBOX_RETENTION_MS`             | no       | Retention window before processed rows are pruned. Default `604800000` (7 days).     |
 
 `apps/web/.env.aws` is gitignored and used only by local scripts (`pnpm db:migrate:aws`). Deployed Lambdas read their env from CDK.
@@ -163,10 +163,10 @@ A message reaches the DLQ only after **both** retry budgets are exhausted:
 
 | Budget                        | Default | Source                                                     |
 | ----------------------------- | ------- | ---------------------------------------------------------- |
-| Relay publish attempts        | 3       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` env var     |
+| Relay publish attempts        | 2       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` env var     |
 | Consumer redrive attempts     | 5       | `deadLetterQueue.maxReceiveCount` in `appStack.ts`         |
 
-The user-visible attempt count is the **product** of those numbers (15 by default), so adjust them together when tuning. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of SQS until manually re-driven.
+The user-visible attempt count is the **product** of those numbers (10 by default), so adjust them together when tuning. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of SQS until manually re-driven.
 
 ## Secrets
 
