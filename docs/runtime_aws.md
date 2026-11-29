@@ -37,7 +37,7 @@ Local dev does **not** simulate Lambda. Use `pnpm dev:node` (the Node runtime) f
 
 ## Function matrix
 
-The stack ships five Lambdas per stage. Three of them (`relay`, `consumer`, `pruner`, `dlq`) share `apps/web/app/worker/aws/handlers.ts`; entry-point files under `apps/web/app/worker/aws/` are thin role-typed wrappers.
+The stack ships five Lambdas per stage. Four of them (`relay`, `consumer`, `pruner`, `dlq`) share `apps/web/app/worker/aws/handlers.ts`; entry-point files under `apps/web/app/worker/aws/` are thin role-typed wrappers.
 
 | Lambda     | Trigger                                                  | Responsibility                                              |
 | ---------- | -------------------------------------------------------- | ----------------------------------------------------------- |
@@ -166,7 +166,7 @@ A message reaches the DLQ only after the consumer's redrive budget is exhausted;
 | Relay publish attempts        | 2       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` env var     |
 | Consumer redrive attempts     | 5       | `deadLetterQueue.maxReceiveCount` in `appStack.ts`         |
 
-The user-visible attempt count is at most the **product** of those numbers (10 by default), so adjust them together when tuning. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of SQS until manually re-driven.
+The two budgets cover different failures: relay attempts are spent on publishes that failed, consumer attempts on handler runs that failed. The handler therefore sees a published message up to 5 times by default; a relay that dies between publishing and marking the row publishes it again. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of SQS until manually re-driven.
 
 ## Secrets
 

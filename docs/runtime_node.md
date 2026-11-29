@@ -131,7 +131,7 @@ When the `busy_timeout` wait on another process runs out, the write fails with `
 - Registers the two intervals and `process.on("SIGTERM" | "SIGINT", …)` handlers.
 - Returns synchronously; the timers `unref` so short-lived scripts and tests can exit naturally.
 
-Concurrent request-path kicks are collapsed into one in-flight run. The periodic fallback runs on its own and may overlap it; the claim keeps the two from taking the same outbox row. Lease semantics still apply across process restarts — a crashed worker's claim is reclaimable once the lease (5 minutes) lapses.
+At most one kicked run is in flight; kicks that arrive meanwhile collapse into one re-run after it. The periodic fallback runs on its own and may overlap a kicked run; the claim keeps the two from taking the same outbox row. Lease semantics still apply across process restarts — a crashed worker's claim is reclaimable once the lease (5 minutes) lapses.
 
 ### Consumer handler
 
@@ -176,7 +176,7 @@ These sidecar files may remain on disk even after a clean shutdown; SQLite recla
 
 ## Single-process operational constraints
 
-The Node runtime is **single-writer, single-process**. libSQL's embedded driver does not coordinate across OS processes (multiple processes opening the same `file:` URL race against each other on the WAL), and the worker runner assumes one in-flight relay loop at a time.
+The Node runtime is **single-writer, single-process**. libSQL's embedded driver does not coordinate across OS processes (multiple processes opening the same `file:` URL race against each other on the WAL).
 
 Implications:
 

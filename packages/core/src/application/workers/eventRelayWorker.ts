@@ -98,11 +98,10 @@ const defaultWorkerId = (): string => {
 };
 
 export const DEFAULT_BATCH_SIZE = 100;
-// Quarantine after 2 publish attempts. The consumer-side queue then
-// owns redelivery (`max_retries` in wrangler.toml `[[queues.consumers]]`), so
-// the total user-visible retry count is the product of the two — keep
-// this low to avoid the multiplication producing surprising attempt
-// counts.
+// Quarantine after 2 failed dispatches. Behind a queue, a dispatch is a
+// publish, and redelivery to a failing handler is the queue's own budget
+// (`max_retries` in wrangler.toml `[[queues.consumers]]`). In-process (Node),
+// the dispatch runs the handler, so its failures are spent here.
 export const DEFAULT_MAX_ATTEMPTS = 2;
 export const DEFAULT_LEASE_MS = 5 * 60 * 1000; // 5 min
 export const DEFAULT_MAX_ITERATIONS = 10;

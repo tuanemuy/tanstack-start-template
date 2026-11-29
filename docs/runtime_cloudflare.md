@@ -44,7 +44,7 @@ Secrets for local dev go in `apps/web/.dev.vars` (copy `apps/web/.dev.vars.examp
 
 | Handler     | Input                   | Responsibility                                            |
 | ----------- | ----------------------- | --------------------------------------------------------- |
-| `fetch`     | HTTP                    | TanStack Start, then a relay of the committed events      |
+| `fetch`     | HTTP                    | TanStack Start; relays the committed events               |
 | `queue`     | `events`                | Consume events (projections / notifications)              |
 | `queue`     | `events-dlq`            | Log events that exhausted the consumer's retry budget     |
 | `scheduled` | every 5 minutes         | Relay the outbox rows the request path missed             |
@@ -152,7 +152,7 @@ A message reaches the DLQ only after the consumer's budget is exhausted; a row t
 | Relay publish attempts       | 2       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` var      |
 | Consumer subscriber attempts | 4       | `1 + max_retries` from the `[[queues.consumers]]` block |
 
-The user-visible attempt count is at most the **product** of those numbers (8 by default), so adjust them together when tuning. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of the queue until manually re-driven.
+The two budgets cover different failures: relay attempts are spent on publishes that failed, consumer attempts on handler runs that failed. The handler therefore sees a published message up to 4 times by default; a relay that dies between publishing and marking the row publishes it again. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of the queue until manually re-driven.
 
 ## D1-specific behaviour and the libSQL diff
 
