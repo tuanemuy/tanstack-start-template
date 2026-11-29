@@ -85,6 +85,70 @@ describe("D1OutboxRepository.save (integration)", () => {
   });
 });
 
+// D1 rejects a statement carrying more than 100 bound parameters, so the
+// writes whose size follows the event count are exercised past that.
+describe("D1OutboxRepository past D1's bound-parameter limit (integration)", () => {
+  const manyEvents = (count: number) => {
+    const todoId = nextTodoId();
+    return Array.from({ length: count }, (_, i) =>
+      withId(TodoEvents.toggled(todoId, i % 2 === 0, new Date(i))),
+    );
+  };
+
+  it.each([
+    14, 15, 101, 250,
+  ])("saves %i events from one unit of work", async (count) => {
+    const container = createTestContainer();
+    const events = manyEvents(count);
+
+    await manualSave(container, events, new Date(0));
+
+    const rows = await container.db.select().from(schema.outboxEvents);
+    expect(rows.map((r) => r.id).sort()).toEqual(
+      events.map((e) => e.id).sort(),
+    );
+  });
+
+  it("saves none of the events when one of them cannot be written", async () => {
+    const container = createTestContainer();
+    const events = manyEvents(40);
+    const duplicated = events[0];
+    if (!duplicated) throw new Error("no events");
+
+    await expect(
+      manualSave(container, [...events, duplicated], new Date(0)),
+    ).rejects.toThrow();
+
+    expect(await container.db.select().from(schema.outboxEvents)).toHaveLength(
+      0,
+    );
+  });
+
+  it.each([
+    100, 101, 250,
+  ])("marks all %i dispatched rows processed in one finalize", async (count) => {
+    const container = createTestContainer();
+    const events = manyEvents(count);
+    // Seeded one statement per row so this case depends on `finalize` alone.
+    for (const event of events) {
+      await manualSave(container, [event], new Date(0));
+    }
+
+    const processedAt = new Date(20_000);
+    await container.outboxRepository.finalize({
+      processed: events.map((e) => e.id),
+      failures: [],
+      now: processedAt,
+    });
+
+    const rows = await container.db.select().from(schema.outboxEvents);
+    expect(rows).toHaveLength(count);
+    expect(
+      rows.filter((r) => r.processedAt?.getTime() === processedAt.getTime()),
+    ).toHaveLength(count);
+  });
+});
+
 describe("D1OutboxRepository.claimPending (integration)", () => {
   // Miniflare serializes writes; "concurrent" cases below verify SQL
   // correctness, not race resolution (prod relies on SQLite's

@@ -206,13 +206,13 @@ describe("TodoStateObject (integration)", () => {
     });
   });
 
-  it("claims each event id exactly once through markEventProcessed", async () => {
+  it("reports an event id as processed once markEventProcessed recorded it", async () => {
     const client = asClient(freshStub());
     const id = EventId.create("0193e7d0-bbbb-7000-8000-300000000000");
-    const first = await client.markEventProcessed(id);
-    const second = await client.markEventProcessed(id);
-    expect(first.alreadyProcessed).toBe(false);
-    expect(second.alreadyProcessed).toBe(true);
+    expect(await client.isEventProcessed(id)).toBe(false);
+    await client.markEventProcessed(id);
+    await client.markEventProcessed(id);
+    expect(await client.isEventProcessed(id)).toBe(true);
   });
 
   it("pages todos newest-first through the repository", async () => {

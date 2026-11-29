@@ -3,11 +3,11 @@
 # As with wrangler.toml, resource names lack a stage suffix — copy this
 # into stage-suffixed variants before deploying anywhere shared.
 #
-# Topology: TWO Worker roles instead of five. The todo-state DO owns
-# aggregate + outbox + processed_events in its own SQLite; its alarm IS
-# the relay and the pruner, so there is no relay Worker, no safety-net
-# cron, no pruner Worker, and no D1 database (the DO schema
-# self-applies in the class constructor — no migration step either).
+# Topology: three Workers (app + DO / consumer / dlq). The todo-state DO
+# owns aggregate + outbox + processed_events in its own SQLite; its alarm
+# IS the relay and the pruner, so there is no relay Worker, no cron, and
+# no D1 database (the DO schema self-applies in the class constructor —
+# no migration step either).
 name = "tanstack-start-template-do"
 main = "app/server.cloudflare-do.ts"
 compatibility_date = "2026-05-01"
@@ -20,8 +20,8 @@ binding = "ASSETS"
 [vars]
 APP_URL = "http://localhost:8787"
 # Alarm relay tuning, read inside the DO by `readRelayTuning` /
-# `readPruneTuning`. Same knobs and defaults as the sibling-Worker
-# topology — the drain policy is the shared `processOutboxEvents`.
+# `readPruneTuning`. Same knobs and defaults as the D1 runtime — the
+# drain policy is the shared `processOutboxEvents`.
 OUTBOX_BATCH_SIZE = "100"
 OUTBOX_LEASE_MS = "300000"   # crash-recovery window for an alarm that died mid-claim
 OUTBOX_MAX_ATTEMPTS = "2"    # multiplied by [env.consumer] max_retries — keep low

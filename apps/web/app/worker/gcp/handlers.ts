@@ -19,6 +19,10 @@ import {
 } from "@repo/core/application/di/serverGcp";
 import type { WorkerContainer } from "@repo/core/application/di/types";
 import {
+  consumeEvent,
+  type EventHandler,
+} from "@repo/core/application/workers/consumeEvent";
+import {
   DEFAULT_BATCH_SIZE,
   DEFAULT_MAX_ITERATIONS,
   defaultEventDecoderRegistry,
@@ -237,7 +241,10 @@ export type QueueResponse = Readonly<{
   body?: string;
 }>;
 
-export async function handleQueue(envelope: unknown): Promise<QueueResponse> {
+export async function handleQueue(
+  envelope: unknown,
+  handle?: EventHandler,
+): Promise<QueueResponse> {
   const { container } = await getWorkerBoot();
 
   let messageId: string;
@@ -265,19 +272,7 @@ export async function handleQueue(envelope: unknown): Promise<QueueResponse> {
   }
 
   try {
-    const { alreadyProcessed } = await container.idempotencyStore.markProcessed(
-      parsed.id,
-    );
-    if (alreadyProcessed) {
-      container.logger.info(
-        `[queue] skipping redelivery of ${parsed.type} ${parsed.id}`,
-        { eventId: parsed.id },
-      );
-      return { status: 204 };
-    }
-    container.logger.info(`[queue] received ${parsed.type} ${parsed.id}`, {
-      event: parsed,
-    });
+    await consumeEvent(container, parsed, handle);
     return { status: 204 };
   } catch (cause) {
     container.logger.error(

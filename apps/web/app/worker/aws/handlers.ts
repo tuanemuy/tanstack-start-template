@@ -22,6 +22,10 @@ import {
 } from "@repo/core/application/di/serverAws";
 import type { WorkerContainer } from "@repo/core/application/di/types";
 import {
+  consumeEvent,
+  type EventHandler,
+} from "@repo/core/application/workers/consumeEvent";
+import {
   DEFAULT_BATCH_SIZE,
   DEFAULT_MAX_ITERATIONS,
   defaultEventDecoderRegistry,
@@ -123,9 +127,8 @@ export async function runRelayTick(
   };
   const result = await processOutboxEvents(container, dispatcher, tuning);
 
-  // CF's Service Binding lets the relay tail-chain itself; on AWS the
-  // equivalent is an async self-invoke. If the tick exited because it
-  // hit `maxIterations` (every iteration drained a full batch and more
+  // The relay chains itself with an async self-invoke. If the tick
+  // exited because it hit `maxIterations` (every iteration drained a full batch and more
   // rows likely remain), kick another invocation so the safety-net cron
   // is not the only path to drain a backlog.
   const batchSize = tuning.batchSize ?? DEFAULT_BATCH_SIZE;
@@ -204,11 +207,14 @@ function parseEvent(
 }
 
 /**
- * SQS consumer: runs the idempotency check + business projection. Returns
+ * SQS consumer: runs each event through `consumeEvent`. Returns
  * `batchItemFailures` so the Lambda service redrives only the failed
  * messages — requires `ReportBatchItemFailures` on the event source mapping.
  */
-export async function handleQueue(event: SQSEvent): Promise<SQSBatchResponse> {
+export async function handleQueue(
+  event: SQSEvent,
+  handle?: EventHandler,
+): Promise<SQSBatchResponse> {
   const { container } = await getWorkerBoot();
   const failures: SQSBatchItemFailure[] = [];
 
@@ -226,18 +232,7 @@ export async function handleQueue(event: SQSEvent): Promise<SQSBatchResponse> {
     }
 
     try {
-      const { alreadyProcessed } =
-        await container.idempotencyStore.markProcessed(parsed.id);
-      if (alreadyProcessed) {
-        container.logger.info(
-          `[queue] skipping redelivery of ${parsed.type} ${parsed.id}`,
-          { eventId: parsed.id },
-        );
-        continue;
-      }
-      container.logger.info(`[queue] received ${parsed.type} ${parsed.id}`, {
-        event: parsed,
-      });
+      await consumeEvent(container, parsed, handle);
     } catch (cause) {
       container.logger.error(
         `[queue] handler failed for ${parsed.type} ${parsed.id}`,

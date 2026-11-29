@@ -12,6 +12,7 @@ import {
   and,
   asc,
   eq,
+  getTableColumns,
   inArray,
   isNotNull,
   isNull,
@@ -25,6 +26,13 @@ import type { Database } from "../client";
 import type { PendingBatch } from "../pendingBatch";
 import { outboxEvents } from "../schema";
 import { mapDbError } from "./helpers";
+
+// D1 rejects a statement carrying more than 100 bound parameters.
+const MAX_BOUND_PARAMETERS = 100;
+// A row binds at most one parameter per column.
+const ROWS_PER_INSERT = Math.floor(
+  MAX_BOUND_PARAMETERS / Object.keys(getTableColumns(outboxEvents)).length,
+);
 
 /**
  * D1 implementation of `OutboxRepository`.
@@ -72,7 +80,13 @@ export class D1OutboxRepository implements OutboxRepository {
       occurredAt: event.occurredAt,
       createdAt: now,
     }));
-    this.pending.add(this.db.insert(outboxEvents).values(rows));
+    for (let start = 0; start < rows.length; start += ROWS_PER_INSERT) {
+      this.pending.add(
+        this.db
+          .insert(outboxEvents)
+          .values(rows.slice(start, start + ROWS_PER_INSERT)),
+      );
+    }
   }
 
   async claimPending(args: ClaimPendingArgs): Promise<readonly OutboxEntry[]> {
@@ -166,13 +180,16 @@ export class D1OutboxRepository implements OutboxRepository {
       // no `stmt` for `db.batch()` to `bind` against.
       const items: BatchItem<"sqlite">[] = [];
       if (processed.length > 0) {
+        // The ids travel as one JSON parameter: a placeholder per id would
+        // pass the bound-parameter limit at the relay's batch size.
+        const processedIds = sql`(SELECT value FROM json_each(${JSON.stringify(processed)}))`;
         items.push(
           this.db
             .update(outboxEvents)
             .set({ processedAt: now, claimedAt: null, claimedBy: null })
             .where(
               and(
-                inArray(outboxEvents.id, processed),
+                inArray(outboxEvents.id, processedIds),
                 isNull(outboxEvents.processedAt),
               ),
             ),

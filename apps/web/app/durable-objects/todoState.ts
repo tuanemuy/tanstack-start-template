@@ -40,8 +40,8 @@ export type TodoStateEnv = TuningEnv &
 
 /**
  * SQLite-backed Durable Object owning the todo aggregate AND its
- * outbox. One instance per scope (`DEFAULT_TODO_SCOPE` in this
- * template; per-tenant in a real app).
+ * outbox. One instance per scope; this template has only
+ * `DEFAULT_TODO_SCOPE`.
  *
  * Three responsibilities meet here and nowhere else:
  *
@@ -50,12 +50,13 @@ export type TodoStateEnv = TuningEnv &
  *   whole unit of work in one `transactionSync` — aggregate writes and
  *   outbox rows are atomic by construction, not by deferred batching.
  * - **Relay**: `alarm()` drains the DO-local outbox to the Queue with
- *   the same `processOutboxEvents` policy the other runtimes run in a
- *   sibling Worker. Alarms are platform-guaranteed and retried on
+ *   the same `processOutboxEvents` policy the other runtimes run
+ *   outside their store. Alarms are platform-guaranteed and retried on
  *   throw, so there is no safety-net cron: the armed-whenever-pending
  *   invariant (commit arms, alarm re-arms) is the whole trigger model.
  * - **Idempotency**: `processed_events` lives next to the data it
- *   guards; the consumer Worker claims through `markEventProcessed`.
+ *   guards; the consumer Worker reaches it through `isEventProcessed` /
+ *   `markEventProcessed`.
  */
 export class TodoStateObject extends DurableObject<TodoStateEnv> {
   constructor(ctx: DurableObjectState, env: TodoStateEnv) {
@@ -88,12 +89,12 @@ export class TodoStateObject extends DurableObject<TodoStateEnv> {
     return result;
   }
 
-  async markEventProcessed(id: string): Promise<{ alreadyProcessed: boolean }> {
-    const store = new DoSqliteIdempotencyStore(
-      this.ctx.storage.sql,
-      SystemClock,
-    );
-    return store.markProcessed(EventId.create(id));
+  async isEventProcessed(id: string): Promise<boolean> {
+    return this.idempotencyStore().isProcessed(EventId.create(id));
+  }
+
+  async markEventProcessed(id: string): Promise<void> {
+    await this.idempotencyStore().markProcessed(EventId.create(id));
   }
 
   async kickRelay(): Promise<void> {
@@ -112,9 +113,9 @@ export class TodoStateObject extends DurableObject<TodoStateEnv> {
         UuidV7Generator,
         SystemClock,
       ),
-      idempotencyStore: new DoSqliteIdempotencyStore(sql, SystemClock),
+      idempotencyStore: this.idempotencyStore(),
     };
-    // Same batched contract as the sibling-Worker relay: `sendBatch`
+    // Same batched contract as the D1 runtime's relay: `sendBatch`
     // is all-or-nothing, so a rejection reports every event as failed
     // and the whole batch reschedules uniformly.
     const dispatch: EventDispatcher = async (events) => {
@@ -141,6 +142,10 @@ export class TodoStateObject extends DurableObject<TodoStateEnv> {
       nextWakeUpAt: () => nextOutboxWakeUpAt(sql, relayTuning.leaseMs),
       setAlarm: (at) => this.ctx.storage.setAlarm(at),
     });
+  }
+
+  private idempotencyStore(): DoSqliteIdempotencyStore {
+    return new DoSqliteIdempotencyStore(this.ctx.storage.sql, SystemClock);
   }
 
   private async armAlarmAsap(): Promise<void> {

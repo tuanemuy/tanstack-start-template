@@ -49,10 +49,9 @@ export class D1UnitOfWorkProvider implements UnitOfWorkProvider {
     private readonly db: Database,
     private readonly clock: Clock,
     private readonly idGenerator: IdGenerator,
-    // Default to a no-op kicker so worker contexts (relay / consumer /
-    // pruner / dlq) can construct the provider without service-binding
-    // wiring. The request path overrides this with a real Service
-    // Binding kicker in `packages/core/src/application/di/serverCloudflare.ts`.
+    // Default to a no-op kicker for callers that leave publishing to the
+    // cron (tests, scripts). The request path passes its own trigger
+    // through `packages/core/src/application/di/serverCloudflare.ts`.
     private readonly relayTrigger: RelayTrigger = NoopRelayTrigger,
   ) {}
 

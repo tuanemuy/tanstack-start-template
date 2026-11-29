@@ -12,8 +12,8 @@ import {
 } from "../serverCloudflare";
 
 // Tuning readers sit at the wrangler-vars transport boundary. The
-// production path supplies validated values from `[env.relay.vars]` /
-// `[env.pruner.vars]`; tests and local dev rely on the defaults
+// production path supplies validated values from the wrangler
+// `[vars]`; tests and local dev rely on the defaults
 // exported by the application-layer worker modules.
 
 function envWith(overrides: Partial<ServerEnv> = {}): ServerEnv {

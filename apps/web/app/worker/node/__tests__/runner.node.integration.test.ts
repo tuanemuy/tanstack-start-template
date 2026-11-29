@@ -12,7 +12,7 @@ import {
 } from "@repo/core/domain/common/event";
 import { TodoEvents } from "@repo/core/domain/todo/events";
 import { TodoId, TodoTitle } from "@repo/core/domain/todo/valueObject";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createNodeWorkerRunner } from "@/worker/node/runner";
 
 let counter = 0;
@@ -106,6 +106,61 @@ describe("createNodeWorkerRunner (integration)", () => {
     const rows = await container.db.select().from(schema.outboxEvents);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.processedAt).not.toBeNull();
+  });
+
+  it("runs a failed event again on redelivery, and records it once it succeeds", async () => {
+    container = await createTestContainer();
+    const c = container;
+    const event = withId(
+      TodoEvents.created(
+        nextTodoId(),
+        TodoTitle.create("consumer-retry"),
+        new Date(),
+      ),
+    );
+    await seedOutboxRow(c, event, new Date());
+
+    const received: DomainEvent[] = [];
+    const runner = createNodeWorkerRunner({
+      container: {
+        clock: c.clock,
+        idGenerator: c.idGenerator,
+        logger: c.logger,
+        outboxRepository: c.outboxRepository,
+        idempotencyStore: c.idempotencyStore,
+      },
+      logger: c.logger,
+      consumerHandler: async (e) => {
+        received.push(e);
+        if (received.length === 1) throw new Error("handler failed");
+      },
+      tuning: {
+        relayIntervalMs: 60_000,
+        pruneIntervalMs: 60_000,
+        // The failed row is due again at once.
+        relayOptions: { backoffMs: () => 0 },
+      },
+    });
+    const outboxRow = async () =>
+      (await c.db.select().from(schema.outboxEvents))[0];
+    const recorded = () => c.db.select().from(schema.processedEvents);
+
+    // `start()` runs the first relay tick.
+    runner.start();
+    await vi.waitFor(async () => {
+      expect((await outboxRow())?.attempts).toBe(1);
+    });
+    expect(await recorded()).toHaveLength(0);
+    expect((await outboxRow())?.processedAt).toBeNull();
+
+    runner.relayTrigger.kick();
+    await vi.waitFor(async () => {
+      expect((await outboxRow())?.processedAt).not.toBeNull();
+    });
+    await runner.stop();
+
+    expect(received.map((e) => e.id)).toEqual([event.id, event.id]);
+    expect((await recorded()).map((r) => r.id)).toEqual([event.id]);
   });
 
   it("stop() is idempotent and resolves once in-flight work completes", async () => {

@@ -1,8 +1,7 @@
 // Deliberately separate from `./serverNode.ts` so the Node entry never
 // pulls Workers-only imports and vice versa. Both factories return the
 // same `RequestContainer` / `WorkerContainer` shapes.
-import type { D1Database, Fetcher } from "@cloudflare/workers-types";
-import { ServiceBindingRelayTrigger } from "@repo/core/adapters/cloudflare/serviceBindingRelayTrigger";
+import type { D1Database } from "@cloudflare/workers-types";
 import { getDatabase } from "@repo/core/adapters/d1/client";
 import { D1IdempotencyStore } from "@repo/core/adapters/d1/repositories/idempotencyStore";
 import { D1OutboxRepository } from "@repo/core/adapters/d1/repositories/outboxRepository";
@@ -11,7 +10,7 @@ import { content } from "@repo/core/config";
 import { SystemClock } from "../ports/clock";
 import { UuidV7Generator } from "../ports/idGenerator";
 import { ConsoleLogger } from "../ports/logger";
-import { NoopRelayTrigger, type RelayTrigger } from "../ports/relayTrigger";
+import type { RelayTrigger } from "../ports/relayTrigger";
 import type { TuningEnv } from "./env";
 import {
   type PruneTuning,
@@ -44,28 +43,20 @@ export type {
 export type RequestServerConfig = AppConfig &
   Readonly<{
     binding: D1Database;
-    // Service Binding to the relay Worker — present on the request
-    // path. Workers (relay / consumer / pruner / dlq) build their own
-    // container without this binding and never kick the relay.
-    relay?: Fetcher;
-    // `ExecutionContext.waitUntil` bridge so the kicker can outlive
-    // the originating request. Required when `relay` is set; ignored
-    // otherwise.
-    waitUntil?: (promise: Promise<unknown>) => void;
+    relayTrigger: RelayTrigger;
   }>;
 
 /**
  * Cloudflare bindings shape. The `OUTBOX_*` vars are runtime-agnostic
- * (see {@link TuningEnv}); the D1/Fetcher bindings are CF-only. The
- * Node entry has its own env shape in `./serverNode`.
+ * (see {@link TuningEnv}); the D1 binding is CF-only. The Node entry
+ * has its own env shape in `./serverNode`.
  */
 export type ServerEnv = Readonly<{
   DB: D1Database;
   APP_URL: string;
-  RELAY?: Fetcher;
   // Worker tuning knobs. Wrangler `[vars]` deliver strings — parse +
   // default via `readRelayTuning` / `readPruneTuning` at the worker
-  // entry boundary. Missing values fall back to the application-layer
+  // boundary. Missing values fall back to the application-layer
   // defaults exported from the worker modules.
   OUTBOX_BATCH_SIZE?: string;
   OUTBOX_LEASE_MS?: string;
@@ -89,21 +80,13 @@ export function readPruneTuning(env: ServerEnv): PruneTuning {
 
 export function readRequestServerConfig(
   env: ServerEnv,
-  // Only the request path supplies a context — workers omit this.
-  ctx?: { waitUntil(promise: Promise<unknown>): void },
+  relayTrigger: RelayTrigger,
 ): RequestServerConfig {
-  // `exactOptionalPropertyTypes` forbids `relay: undefined`, so build
-  // the optional pair conditionally instead of always spreading them.
   return {
     ...content,
     appUrl: env.APP_URL,
     binding: env.DB,
-    ...(env.RELAY ? { relay: env.RELAY } : {}),
-    ...(ctx
-      ? {
-          waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise),
-        }
-      : {}),
+    relayTrigger,
   };
 }
 
@@ -117,18 +100,14 @@ function buildSharedDeps(): SharedDeps {
 
 /**
  * Build the request-scoped container. Wires the unit-of-work
- * provider with a relay trigger (Service Binding when available,
- * no-op otherwise), and exposes `config` for SSR head/meta.
+ * provider with the relay trigger, and exposes `config` for SSR
+ * head/meta.
  */
 export function createRequestContainer(
   config: RequestServerConfig,
 ): RequestContainer {
   const db = getDatabase(config.binding);
-  const { binding: _binding, relay, waitUntil, ...appConfig } = config;
-  const relayTrigger: RelayTrigger =
-    relay && waitUntil
-      ? new ServiceBindingRelayTrigger(relay, waitUntil, ConsoleLogger)
-      : NoopRelayTrigger;
+  const { binding: _binding, relayTrigger, ...appConfig } = config;
   return {
     ...buildSharedDeps(),
     config: appConfig satisfies AppConfig,

@@ -1,7 +1,7 @@
 // Entry for the Durable-Object-based Cloudflare runtime. Same shape as
 // `server.cloudflare.ts` (see the ALS rationale there); the swap is the
 // DI wiring: the unit of work talks to the todo-state DO instead of D1,
-// and there is no relay Service Binding — the DO arms its own alarm.
+// and there is no relay trigger — the DO arms its own alarm.
 import { AsyncLocalStorage } from "node:async_hooks";
 import type {
   DurableObjectNamespace,

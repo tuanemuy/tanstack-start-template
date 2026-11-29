@@ -1,20 +1,20 @@
 # Runtime: Cloudflare Workers (D1 + Queues)
 
-Multi-Worker, edge-distributed runtime. The main app runs in the `app` Worker; outbox publish, queue consumption, daily pruning, and DLQ surfacing each ship as a sibling Worker driven by Service Bindings, Queues, and Cron Triggers.
+The default and recommended runtime: `pnpm dev` / `pnpm build` / `pnpm start` all alias to the `:cf` variants. One Worker per application serves HTTP, consumes the queues and runs the crons, over one D1 database. See [`storage_design.md`](./storage_design.md) for when to pick another runtime and for D1's limits.
 
-See [`runtime_node.md`](./runtime_node.md) for the standalone runtime that runs the same code on a single Node process, and [`runtime_cloudflare_do.md`](./runtime_cloudflare_do.md) for the Durable-Object variant that replaces D1 and the relay/pruner Workers with a DO-local outbox relayed from the DO's Alarm.
+[`runtime_node.md`](./runtime_node.md) runs the same code on a single Node process, and [`runtime_cloudflare_do.md`](./runtime_cloudflare_do.md) is the Durable-Object variant that replaces D1 with a DO-local store and outbox.
 
 ## Table of contents
 
 - [Quick start](#quick-start)
-- [Worker matrix](#worker-matrix)
+- [The Worker](#the-worker)
 - [Wrangler config layout](#wrangler-config-layout)
 - [One-time Cloudflare resource creation](#one-time-cloudflare-resource-creation)
 - [Secrets and vars](#secrets-and-vars)
 - [Deployment](#deployment)
 - [D1 migrations](#d1-migrations)
 - [Queues](#queues)
-- [Cron triggers](#cron-triggers)
+- [Outbox relay and cron triggers](#outbox-relay-and-cron-triggers)
 - [Retry budget](#retry-budget)
 - [D1-specific behaviour and the libSQL diff](#d1-specific-behaviour-and-the-libsql-diff)
 
@@ -22,39 +22,52 @@ See [`runtime_node.md`](./runtime_node.md) for the standalone runtime that runs 
 
 ```bash
 pnpm install
-cp apps/web/.dev.vars.example apps/web/.dev.vars
-pnpm db:generate:cf                    # generate SQL from the Drizzle schema
-pnpm db:migrate:cf                     # apply migrations to the local D1
-pnpm dev:cf                            # vite dev backed by workerd (@cloudflare/vite-plugin)
+pnpm db:generate                       # generate SQL from the Drizzle schema
+pnpm db:migrate                        # apply migrations to the local D1
+pnpm dev                               # vite dev backed by workerd, http://localhost:3000
 ```
 
-`apps/web/.dev.vars` is auto-loaded by `wrangler dev` (and the workerd-backed `pnpm dev:cf`) and mirrors `wrangler secret put` for production. Non-secret config such as `APP_URL` belongs in the matching `apps/web/wrangler*.toml` `[vars]`, not in `.dev.vars`.
+For a production build, run locally:
 
-## Worker matrix
+```bash
+pnpm build
+pnpm start                             # wrangler dev over the build output
+```
 
-The main app and four sibling Workers ship from a **per-stage `wrangler.<stage>.toml`** as named environments. Each is deployed independently with `wrangler deploy --config wrangler.<stage>.toml --env <role>`, exposed as `pnpm deploy:<stage>:<role>` scripts.
+`dev` and `start` share the local D1 state under `apps/web/.wrangler/`, and the local queues run inside the same process.
 
-| Worker      | Responsibility                                                | Wrangler env     | Trigger                                              |
-| ----------- | ------------------------------------------------------------- | ---------------- | ---------------------------------------------------- |
-| App (fetch) | TanStack Start HTTP request handling                          | _(top level)_    | HTTP                                                 |
-| Relay       | Publish outbox rows — Service Binding kick + safety-net cron  | `--env relay`    | `fetch` (Service Binding) + 5-minute Cron Trigger    |
-| Consumer    | Consume the Queue (projections / notifications)               | `--env consumer` | Queue consumer (`events`)                            |
-| Pruner      | Daily cron that prunes processed outbox rows                  | `--env pruner`   | Daily Cron Trigger                                   |
-| DLQ         | Surface events that exhausted the consumer's retry budget     | `--env dlq`      | Queue consumer (`events-dlq`)                        |
+Secrets for local dev go in `apps/web/.dev.vars` (copy `apps/web/.dev.vars.example`), mirroring `wrangler secret put` in production. Without that file, wrangler reads `apps/web/.env` instead, so a `.env` kept for the Node runtime overrides `[vars]` such as `APP_URL`. Non-secret config belongs in the matching `apps/web/wrangler*.toml` `[vars]`.
 
-Trigger model: the request path kicks the relay through the `RELAY` Service Binding right after a UoW commit, so newly-persisted events publish without waiting on cron. The relay also runs on a 5-minute safety-net cron in case the Service Binding path fails. Inside a tick, `processOutboxEvents` drains up to `maxIterations` consecutive batches so a backlog is flushed in one trigger rather than 1 batch per minute.
+## The Worker
+
+`apps/web/app/server.cloudflare.ts` exports every handler; the work is in `apps/web/app/worker/cloudflare/handlers.ts`.
+
+| Handler     | Input                   | Responsibility                                            |
+| ----------- | ----------------------- | --------------------------------------------------------- |
+| `fetch`     | HTTP                    | TanStack Start, then a relay of the committed events      |
+| `queue`     | `events`                | Consume events (projections / notifications)              |
+| `queue`     | `events-dlq`            | Log events that exhausted the consumer's retry budget     |
+| `scheduled` | every 5 minutes         | Relay the outbox rows the request path missed             |
+| `scheduled` | daily at 03:00 UTC      | Prune processed outbox rows beyond retention              |
+
+`queue` tells the two queues apart by name (`EVENTS_QUEUE_NAME` / `EVENTS_DLQ_NAME`), and `scheduled` tells the crons apart by expression (`RELAY_CRON` / `PRUNE_CRON`).
+
+The template ships no subscriber. Pass yours as the `handle` argument of `handleQueue` in `server.cloudflare.ts`; it must be idempotent (see the delivery contract in [`backend_implementation_example.md`](./backend_implementation_example.md#delivery-contract-pitfalls-the-consumer-implementation-must-guard-against)).
 
 ## Wrangler config layout
 
-| File                       | Purpose                                                                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/web/wrangler.toml`            | **Local dev only** — `pnpm dev:cf` / `pnpm build:cf` discover it via `@cloudflare/vite-plugin`. Do not deploy from this file. |
-| `apps/web/wrangler.staging.toml`    | Generated staging config (`pnpm cf:render:staging`).                                                    |
-| `apps/web/wrangler.production.toml` | Generated production config (`pnpm cf:render:production`).                                              |
+| File                                | Purpose                                                                                                        |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `apps/web/wrangler.toml`            | **Local only** — `pnpm dev` / `pnpm build` discover it via `@cloudflare/vite-plugin`. Do not deploy from it.    |
+| `apps/web/wrangler.staging.toml`    | Generated staging config (`pnpm cf:render:staging`).                                                           |
+| `apps/web/wrangler.production.toml` | Generated production config (`pnpm cf:render:production`).                                                     |
 
-Each stage file is a self-contained mirror of `wrangler.toml` with `-staging` / `-production` suffixed on every Cloudflare resource name (Worker name, D1 `database_name`, queue names) so the two stages never collide inside one Cloudflare account.
+Each stage file is rendered from its `.tpl` and suffixes every Cloudflare resource name (Worker, D1 database, queues) so the stages never collide inside one account. A config holds two kinds of repetition to keep in step:
 
-**Wrangler env caveat**: top-level `d1_databases` / `vars` are **not** inherited into named environments. Each `[env.*]` block re-declares them — keep `database_id`, queue names, and `APP_URL` in sync across every block of every stage config. `pnpm cf:types` (re)generates `worker-configuration.d.ts` from `wrangler.toml` only; this also runs automatically on `postinstall` and `predev:cf`.
+- `EVENTS_QUEUE_NAME` / `EVENTS_DLQ_NAME` in `[vars]` equal the queue names in `[[queues.*]]`.
+- `[triggers] crons` equals `RELAY_CRON` / `PRUNE_CRON` in the handlers.
+
+`pnpm cf:types` (re)generates `worker-configuration.d.ts` from `wrangler.toml`; it also runs on `postinstall` and before `pnpm dev`.
 
 ## One-time Cloudflare resource creation
 
@@ -76,46 +89,33 @@ Rerun the matching render command whenever a persistent-resource output or publi
 
 ## Secrets and vars
 
-Secrets are scoped per `--config` (and per `--env` for sibling Workers), so set them per stage:
+Secrets are scoped per `--config`, so set them per stage:
 
 ```bash
 pnpm --filter @repo/web exec wrangler secret put MY_SECRET --config wrangler.staging.toml
-pnpm --filter @repo/web exec wrangler secret put MY_SECRET --config wrangler.staging.toml --env relay
 pnpm --filter @repo/web exec wrangler secret put MY_SECRET --config wrangler.production.toml
 ```
 
-For local dev, drop them into `apps/web/.dev.vars` (copied from `apps/web/.dev.vars.example`).
-
-The outbox tuning variables (`OUTBOX_BATCH_SIZE`, `OUTBOX_LEASE_MS`, `OUTBOX_MAX_ATTEMPTS`, `OUTBOX_RETENTION_MS`) live in `[vars]` (not `.dev.vars`) and are documented in `apps/web/.env.example` — the schema is shared with the Node runtime via `packages/core/src/application/di/env.ts`.
+The outbox tuning variables (`OUTBOX_BATCH_SIZE`, `OUTBOX_LEASE_MS`, `OUTBOX_MAX_ATTEMPTS`, `OUTBOX_RETENTION_MS`) live in `[vars]`; their schema is shared with the other runtimes via `packages/core/src/application/di/env.ts`. Keep `OUTBOX_BATCH_SIZE` at 100 or below: the relay publishes a batch with one `sendBatch`, which takes at most 100 messages.
 
 ## Deployment
 
 ```bash
-# staging
-pnpm deploy:staging                  # app only
-pnpm deploy:staging:relay
-pnpm deploy:staging:consumer
-pnpm deploy:staging:pruner
-pnpm deploy:staging:dlq
-pnpm deploy:staging:all              # all of the above
-pnpm deploy:staging:all:dry          # dry run
+pnpm deploy:staging:dry                # build and dry run
+pnpm deploy:staging
 
-# production
-pnpm deploy:production               # app only
-pnpm deploy:production:relay
-pnpm deploy:production:consumer
-pnpm deploy:production:pruner
-pnpm deploy:production:dlq
-pnpm deploy:production:all           # all of the above
-pnpm deploy:production:all:dry       # dry run
+pnpm deploy:production:dry
+pnpm deploy:production
 ```
+
+These name the stage config to the build (`WRANGLER_CONFIG`), and `wrangler deploy` ships the config the build emitted. Passing `--config wrangler.<stage>.toml` to `wrangler deploy` would bundle the sources without the Vite build and fail. The build output is left targeting that stage, so run `pnpm build` again before the next `pnpm start`.
 
 ## D1 migrations
 
-SQL lands in `packages/core/src/adapters/d1/migrations/`, which the template ships empty — generate it with `pnpm db:generate:cf` from `packages/core/src/adapters/d1/schema.ts` before applying anything. (Bare `pnpm db:generate` targets the libSQL runtime, matching `pnpm db:migrate`.)
+SQL lands in `packages/core/src/adapters/d1/migrations/`, which the template ships empty — generate it with `pnpm db:generate` from `packages/core/src/adapters/d1/schema.ts` before applying anything.
 
 ```bash
-pnpm db:apply:local                    # apply to the local D1
+pnpm db:migrate                        # apply to the local D1 (alias of db:apply:local)
 pnpm db:apply:staging                  # apply to the staging D1
 pnpm db:apply:production               # apply to the production D1
 pnpm db:execute:local --file=...       # run an arbitrary SQL file locally
@@ -123,49 +123,50 @@ pnpm db:execute:staging --file=...     # run an arbitrary SQL file against stagi
 pnpm db:execute:production --file=...  # run an arbitrary SQL file against production
 ```
 
-`pnpm db:migrate:cf` is an alias of `db:apply:local` for parity with the Node runtime's `pnpm db:migrate`.
-
 ## Queues
 
 Two queues per stage:
 
-- `events` — the main event stream produced by the relay and consumed by the consumer Worker.
+- `events` — the main event stream, produced by the relay.
 - `events-dlq` — receives messages that the consumer's `1 + max_retries` budget could not deliver.
 
-Queue parameters (visibility timeout, `max_retries`, `max_batch_size`, `max_batch_timeout`) live in the `[[queues.consumers]]` blocks of the per-stage `wrangler.<stage>.toml`. Adjust them per stage and re-deploy the consumer / DLQ Workers to pick up the new settings.
+Queue parameters (`max_retries`, `max_batch_size`, `max_batch_timeout`) live in the `[[queues.consumers]]` blocks of each config; redeploy to apply them. A message waits up to `max_batch_timeout` (30 s) for its batch to fill, locally too.
 
-## Cron triggers
+## Outbox relay and cron triggers
 
-Two cron triggers ship in `wrangler.<stage>.toml`:
+A request that commits events relays them after its response, under `ctx.waitUntil`. The platform cancels that work 30 seconds after the response, so this path drains a single batch. The relay cron picks up whatever it missed — a failed or cancelled run, or a backlog — draining several batches per tick.
 
-| Worker  | Schedule       | Purpose                                                              |
-| ------- | -------------- | -------------------------------------------------------------------- |
-| Relay   | every 5 min    | Safety-net publish loop — kicks in when the Service Binding fails.   |
-| Pruner  | daily          | Deletes processed (and not-quarantined) outbox rows beyond retention. |
+Local crons do not fire on their own. Trigger them against the running `pnpm dev` / `pnpm start`:
+
+```bash
+curl "http://localhost:3000/cdn-cgi/local/scheduled?cron=*%2F5+*+*+*+*"   # relay
+curl "http://localhost:3000/cdn-cgi/local/scheduled?cron=0+3+*+*+*"       # prune
+```
 
 ## Retry budget
 
-A message reaches the DLQ only after **both** retry budgets are exhausted:
+A message reaches the DLQ only after the consumer's budget is exhausted; a row the relay cannot publish is quarantined instead:
 
-| Budget                        | Default | Source                                                   |
-| ----------------------------- | ------- | -------------------------------------------------------- |
-| Relay publish attempts        | 2       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` var       |
-| Consumer subscriber attempts  | 4       | `1 + max_retries` from the `[[queues.consumers]]` block   |
+| Budget                       | Default | Source                                                  |
+| ---------------------------- | ------- | ------------------------------------------------------- |
+| Relay publish attempts       | 2       | `DEFAULT_MAX_ATTEMPTS` / `OUTBOX_MAX_ATTEMPTS` var      |
+| Consumer subscriber attempts | 4       | `1 + max_retries` from the `[[queues.consumers]]` block |
 
-The user-visible attempt count is the **product** of those numbers (max 8 by default), so adjust them together when tuning. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of the queue until manually re-driven.
+The user-visible attempt count is at most the **product** of those numbers (8 by default), so adjust them together when tuning. Once the relay budget is exhausted on a row, `processOutboxEvents` stamps `failed_at`, and the row stays out of the queue until manually re-driven.
 
 ## D1-specific behaviour and the libSQL diff
 
 The SQLite schema and SQL are shared verbatim across runtimes — both adapters consume `packages/core/src/adapters/d1/schema.ts` (libSQL re-exports it). What differs:
 
-| Concern                     | D1                                                      | libSQL                                                          |
-| --------------------------- | ------------------------------------------------------- | --------------------------------------------------------------- |
-| Transactional UoW           | `db.batch(stmts)` — pre-collected `PendingBatch`        | `db.batch(stmts)` — pre-collected `PendingBatch`                |
-| Error mapping               | Driver errors are parsed from message strings           | `LibsqlError.code` is a structured enum — more robust matching  |
-| Relay trigger               | `ServiceBindingRelayTrigger` (cross-Worker `fetch`)     | `InProcessRelayTrigger` (`setImmediate` in the same process)    |
-| Queue                       | Cloudflare Queues, durable, cross-region                | `InMemoryQueueDispatcher`, in-process only                      |
-| Cron                        | Cloudflare Cron Triggers                                | `setInterval` inside the runner                                 |
-| OCC `CHECK` constraints     | Shared — works identically                              | Shared — works identically                                      |
-| `RETURNING` clauses         | Supported                                               | Supported (fuller coverage than D1, but kept to the shared subset) |
+| Concern                       | D1                                                      | libSQL                                                             |
+| ----------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------ |
+| Transactional UoW             | `db.batch(stmts)` — pre-collected `PendingBatch`        | `db.batch(stmts)` — pre-collected `PendingBatch`                   |
+| Bound parameters per statement | 100                                                    | Far higher (SQLite's own limit)                                    |
+| Error mapping                 | Driver errors are parsed from message strings           | `LibsqlError.code` is a structured enum — more robust matching     |
+| Relay trigger                 | `WaitUntilRelayTrigger` (after the response)            | `InProcessRelayTrigger` (`setImmediate` in the same process)       |
+| Queue                         | Cloudflare Queues, durable                              | `InMemoryQueueDispatcher`, in-process only                         |
+| Cron                          | Cloudflare Cron Triggers                                | `setInterval` inside the runner                                    |
+| OCC `CHECK` constraints       | Shared — works identically                              | Shared — works identically                                         |
+| `RETURNING` clauses           | Supported                                               | Supported (fuller coverage than D1, but kept to the shared subset) |
 
 D1 cannot run an interactive transaction inside a Worker invocation: the only atomic primitive is `db.batch`, which is why the UoW pre-collects statements into a `PendingBatch`. libSQL offers an interactive transaction, and its UoW flushes through `db.batch` all the same: on a local file an interactive transaction contends with every other write in the process (`docs/runtime_node.md`), and on Turso it holds the write lock across round trips. Both produce the same observable semantics — including OCC failures, FK enforcement, and the at-least-once outbox dispatch — at the application layer.

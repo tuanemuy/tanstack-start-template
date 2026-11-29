@@ -1,6 +1,6 @@
 # Runtime: Cloudflare Workers (Durable Objects + Queues)
 
-Durable-Object variant of the Cloudflare runtime. A SQLite-backed Durable Object (`TodoStateObject`) owns the todo aggregate **and** its outbox in the same private SQLite database; the DO's Alarm relays the outbox to a Queue. Compared to the [D1 topology](./runtime_cloudflare.md), three infrastructure pieces disappear — the relay Worker, its safety-net cron, and the pruner Worker — because the platform's guaranteed, auto-retried Alarm plays all of those roles.
+Durable-Object variant of the Cloudflare runtime. A SQLite-backed Durable Object (`TodoStateObject`) owns the todo aggregate **and** its outbox in the same private SQLite database; the DO's Alarm relays the outbox to a Queue. Compared to the [D1 runtime](./runtime_cloudflare.md) (the default), the crons and the relay behind each request disappear, because the platform's guaranteed, auto-retried Alarm plays all of those roles. Keep this runtime when you have a reason that needs Durable Objects (see [`storage_design.md`](./storage_design.md)).
 
 The inward layers are untouched: the same usecases, the same `processOutboxEvents` drain policy, the same consumer/DLQ handlers pattern. What swaps is the adapter group (`packages/core/src/adapters/do/`) and the entry wiring (`serverCloudflareDo.ts`).
 
@@ -27,7 +27,7 @@ No database setup: there is no D1 database and no migration step. The DO applies
 
 ## Worker matrix
 
-Two Worker roles instead of five, plus the Durable Object class hosted by the app Worker:
+Three Workers; the app Worker also hosts the Durable Object class:
 
 | Role        | Responsibility                                                          | Wrangler env     | Trigger                          |
 | ----------- | ----------------------------------------------------------------------- | ---------------- | -------------------------------- |
@@ -35,7 +35,7 @@ Two Worker roles instead of five, plus the Durable Object class hosted by the ap
 | Consumer    | Consume the Queue (projections / notifications)                          | `--env consumer` | Queue consumer (`do-events`)     |
 | DLQ         | Surface events that exhausted the consumer's retry budget                | `--env dlq`      | Queue consumer (`do-events-dlq`) |
 
-There is deliberately **no relay Worker, no relay cron, and no pruner Worker**. The DO's `alarm()` is the relay and the pruner; commit arms it, and the platform retries a failed `alarm()` with backoff, so no external safety net is required. The trigger invariant is: *the alarm is armed whenever a pending outbox row exists* — `commit` arms it when it inserts events, each tick re-arms while rows remain, and `kickRelay()` (an RPC on the DO) is the operator escape hatch after manual row edits.
+There is deliberately **no relay Worker and no cron**. The DO's `alarm()` is the relay and the pruner; commit arms it, and the platform retries a failed `alarm()` with backoff, so no external safety net is required. The trigger invariant is: *the alarm is armed whenever a pending outbox row exists* — `commit` arms it when it inserts events, each tick re-arms while rows remain, and `kickRelay()` (an RPC on the DO) is the operator escape hatch after manual row edits.
 
 ## How a unit of work commits
 
@@ -64,7 +64,7 @@ The request/consumer Workers hold the DO stub behind the structural `TodoStateCl
 
 Workers RPC serializes thrown errors into plain `Error`s — class identity does not survive the wire. The protocol therefore carries every expected outcome **as data** (`CommitResult` is `committed | conflict`), and `mapDoError` translates anything that still throws into `SystemError(DATABASE_ERROR)`. This is the DO-runtime analogue of the D1 adapter's driver-error translation.
 
-The consumer's idempotency stamps also travel over RPC: `processed_events` lives in the DO next to the data it guards (`markEventProcessed`), not in a shared database. The consumer container (`DoConsumerContainer`) is intentionally narrower than the shared `WorkerContainer` — worker-side code has no outbox access in this topology, and the type makes that unrepresentable.
+The consumer's idempotency record also travels over RPC: `processed_events` lives in the DO next to the data it guards (`isEventProcessed` / `markEventProcessed`), not in a shared database. The consumer container (`DoConsumerContainer`) is intentionally narrower than the shared `WorkerContainer` — worker-side code has no outbox access in this topology, and the type makes that unrepresentable.
 
 ## Schema and migrations
 
@@ -72,11 +72,18 @@ The consumer's idempotency stamps also travel over RPC: `processed_events` lives
 
 ## Scaling to multiple tenants
 
-The template pins a single instance via `DEFAULT_TODO_SCOPE` (`"default"`) because its domain is one global todo list. The pattern is built for per-tenant sharding: derive the scope from the authenticated principal (`user:{id}`, `workspace:{id}`), and each tenant gets its own DO — its own SQLite file, its own outbox, its own alarm. Tenant isolation becomes structural (there is no cross-tenant table to mis-query), and outbox throughput scales with the number of active tenants instead of contending on one database. Keep per-object storage limits in mind: quarantined outbox rows are never auto-deleted, so a long-lived poison source needs operator attention before it accumulates.
+The template pins a single instance via `DEFAULT_TODO_SCOPE` (`"default"`) because its domain is one global todo list. Deriving the scope from the authenticated principal (`user:{id}`, `workspace:{id}`) is **not** enough to split it: `DomainEvent` carries no scope, and the queue consumer is fixed to `DEFAULT_TODO_SCOPE`. Splitting needs its own design for each of:
+
+- **Event routing** — how a consumed event finds the object it came from, so its idempotency record and any follow-up write go there.
+- **Uniqueness** — a constraint inside one object says nothing about the others; a value unique across tenants needs another owner.
+- **Cross-cutting reads** — listing or aggregating across tenants has no single database to query.
+- **Consistency across databases** — a change touching two objects has no shared transaction.
+
+Keep per-object storage limits in mind: quarantined outbox rows are never auto-deleted, so a long-lived poison source needs operator attention before it accumulates.
 
 ## Deployment
 
-`wrangler.do.toml` is **local-dev shaped** (unsuffixed resource names), mirroring `wrangler.toml`'s role in the D1 topology. To deploy, copy it into stage-suffixed variants (rename the Workers, the queues, and the consumer/DLQ `script_name` references), create the two queues once per stage, then:
+`wrangler.do.toml` is **local-dev shaped** (unsuffixed resource names), mirroring `wrangler.toml`'s role in the D1 runtime. To deploy, copy it into stage-suffixed variants (rename the Workers, the queues, and the consumer/DLQ `script_name` references), create the two queues once per stage, then:
 
 ```bash
 pnpm --filter @repo/web build:do
@@ -89,16 +96,16 @@ The `[[migrations]]` block (`new_sqlite_classes = ["TodoStateObject"]`) must acc
 
 ## Differences vs the D1 topology
 
-| Axis            | D1 + sibling Workers                                        | Durable Object                                          |
+| Axis            | D1 (one Worker)                                             | Durable Object                                          |
 | --------------- | ----------------------------------------------------------- | ------------------------------------------------------- |
-| Store           | Shared D1 database                                          | Per-scope DO SQLite                                     |
+| Store           | One D1 database per application                             | Per-scope DO SQLite                                     |
 | UoW atomicity   | Deferred `db.batch()` + `_occ_guard` CHECK abort            | Real `transactionSync`                                  |
 | OCC attribution | Post-abort probe re-evaluation                              | Per-statement `RETURNING` check (exact by construction) |
-| Relay trigger   | Service Binding kick + 5-min safety-net cron                | DO Alarm (guaranteed, platform-retried); no cron        |
-| Pruning         | Dedicated Worker + daily cron                               | Tail of every alarm tick                                |
-| Idempotency     | `processed_events` in shared D1                             | `processed_events` in the DO, reached via RPC           |
-| Workers         | 5 (app / relay / consumer / pruner / dlq)                   | 2 (app+DO / consumer) + dlq                             |
+| Relay trigger   | `waitUntil` after the response + 5-min cron                 | DO Alarm (guaranteed, platform-retried); no cron        |
+| Pruning         | Daily cron                                                  | Tail of every alarm tick                                |
+| Idempotency     | `processed_events` in D1                                    | `processed_events` in the DO, reached via RPC           |
+| Workers         | 1                                                           | 3 (app+DO / consumer / dlq)                             |
 | Migrations      | drizzle-kit + `wrangler d1 migrations`                      | Idempotent DDL in the DO constructor                    |
 | Lock-in         | D1-flavoured but adapter-swappable to any SQLite            | Deeper: state, relay, and scheduling live on DO APIs    |
 
-The trade: the DO topology is materially simpler to operate and strictly stronger on transactional semantics, in exchange for coupling the storage layer to Durable Objects. The hexagonal seams are what keep that coupling priced correctly — swapping back (or out to Node/AWS/GCP) is still an adapter + entry change.
+The trade: the DO topology has no cron to run and is stronger on transactional semantics, in exchange for more Workers to deploy and for coupling the storage layer to Durable Objects. The hexagonal seams are what keep that coupling priced correctly — swapping back (or out to Node/AWS/GCP) is still an adapter + entry change.

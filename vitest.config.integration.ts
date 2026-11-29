@@ -37,8 +37,7 @@ export default defineConfig({
           EVENTS_QUEUE: "tanstack-start-template-events",
           // Registered so `createMessageBatch("…-events-dlq", …)` is
           // recognised by the test harness when exercising the DLQ
-          // consumer; the production DLQ Worker does not bind it as a
-          // producer.
+          // path; the app does not bind it as a producer.
           EVENTS_DLQ: "tanstack-start-template-events-dlq",
         },
         // Mirror wrangler.toml so the DLQ routing wiring is the same
@@ -63,7 +62,9 @@ export default defineConfig({
         },
         bindings: {
           MIGRATIONS: migrations,
-          APP_URL: "http://localhost:8787",
+          APP_URL: "http://localhost:3000",
+          EVENTS_QUEUE_NAME: "tanstack-start-template-events",
+          EVENTS_DLQ_NAME: "tanstack-start-template-events-dlq",
         },
       },
     }),

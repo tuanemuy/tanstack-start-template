@@ -8,6 +8,10 @@ import {
   type TodoStateClient,
 } from "@repo/core/adapters/do/protocol";
 import { createDoConsumerContainer } from "@repo/core/application/di/serverCloudflareDo";
+import {
+  consumeEvent,
+  type EventHandler,
+} from "@repo/core/application/workers/consumeEvent";
 import type { DomainEvent } from "@repo/core/domain/common/event";
 
 /**
@@ -36,24 +40,12 @@ export async function handleQueue(
   batch: MessageBatch<DomainEvent>,
   env: ConsumerEnv,
   _ctx: ExecutionContext,
+  handle?: EventHandler,
 ): Promise<void> {
   const container = createDoConsumerContainer(todoStateClient(env));
   for (const message of batch.messages) {
     try {
-      const { alreadyProcessed } =
-        await container.idempotencyStore.markProcessed(message.body.id);
-      if (alreadyProcessed) {
-        container.logger.info(
-          `[queue] skipping redelivery of ${message.body.type} ${message.body.id}`,
-          { eventId: message.body.id },
-        );
-        message.ack();
-        continue;
-      }
-      container.logger.info(
-        `[queue] received ${message.body.type} ${message.body.id}`,
-        { event: message.body },
-      );
+      await consumeEvent(container, message.body, handle);
       message.ack();
     } catch (error) {
       container.logger.error(

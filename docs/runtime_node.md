@@ -2,7 +2,7 @@
 
 Single-process runtime backed by an embedded libSQL file. No Docker, no Cloudflare account required. The full Outbox / domain-event lifecycle (relay → consumer → pruner) runs inside the same process as the HTTP server.
 
-This is the default runtime: `pnpm dev` / `pnpm build` / `pnpm start` all alias to the `:node` variants. See [`runtime_cloudflare.md`](./runtime_cloudflare.md) for the Workers runtime.
+Its scripts carry the `:node` suffix. The default and recommended runtime is D1 ([`runtime_cloudflare.md`](./runtime_cloudflare.md)); keep this one when, for example, staging lives on a shared server. It does not guarantee D1 behaviour, so check on D1 before going to production (see [`storage_design.md`](./storage_design.md)).
 
 ## Table of contents
 
@@ -22,16 +22,16 @@ This is the default runtime: `pnpm dev` / `pnpm build` / `pnpm start` all alias 
 ```bash
 pnpm install
 cp apps/web/.env.example apps/web/.env
-pnpm db:generate           # generate SQL from the Drizzle schema
-pnpm db:migrate            # creates apps/web/data/ and applies migrations
-pnpm dev                   # http://localhost:3000
+pnpm db:generate:node      # generate SQL from the Drizzle schema
+pnpm db:migrate:node       # creates apps/web/data/ and applies migrations
+pnpm dev:node              # http://localhost:3000
 ```
 
 For a production build:
 
 ```bash
-pnpm build                 # vite build with the Node target (vite.config.node.ts)
-pnpm start                 # tsx apps/web/scripts/listen.node.ts — boots @hono/node-server
+pnpm build:node            # vite build with the Node target (vite.config.node.ts)
+pnpm start:node            # tsx apps/web/scripts/listen.node.ts — boots @hono/node-server
 ```
 
 The flow:
@@ -44,7 +44,7 @@ The flow:
 
 The launchers and the migrator read `process.env` only — env injection happens at the invocation, uniformly across runtimes. The `start:node` / `start:node:prod` / `db:migrate:node` scripts pass `--env-file-if-exists=.env` (resolved against `apps/web`, the scripts' cwd), so copy `apps/web/.env.example` to `apps/web/.env` and edit it; variables already present in the environment win over the file. The schema is validated at boot in `packages/core/src/application/di/serverNode.ts`.
 
-For `pnpm dev` the vite dev server does not load `.env` files into `process.env`; export the variables in your shell (e.g. via direnv — see `.envrc.example`).
+For `pnpm dev:node` the vite dev server does not load `.env` files into `process.env`; export the variables in your shell (e.g. via direnv — see `.envrc.example`).
 
 | Variable                  | Required | Default                  | Purpose                                                                                              |
 | ------------------------- | -------- | ------------------------ | ---------------------------------------------------------------------------------------------------- |
@@ -54,9 +54,9 @@ For `pnpm dev` the vite dev server does not load `.env` files into `process.env`
 | `HOSTNAME`                | no       | `0.0.0.0`                | HTTP listener bind address.                                                                          |
 | `DATABASE_AUTH_TOKEN`     | no       | (unset)                  | Bearer token for remote libSQL / Turso. Leave unset for local files.                                 |
 | `DATABASE_ENCRYPTION_KEY` | no       | (unset)                  | Encryption key for encrypted libSQL databases. Leave unset for plaintext.                            |
-| `OUTBOX_BATCH_SIZE`       | no       | `25`                     | Max outbox rows claimed per relay tick.                                                              |
-| `OUTBOX_LEASE_MS`         | no       | `30000`                  | Lease window (ms) before a stuck claim becomes reclaimable.                                          |
-| `OUTBOX_MAX_ATTEMPTS`     | no       | `3`                      | Per-event max attempts before quarantine (`failed_at` stamp).                                        |
+| `OUTBOX_BATCH_SIZE`       | no       | `100`                    | Max outbox rows claimed per relay tick.                                                              |
+| `OUTBOX_LEASE_MS`         | no       | `300000`                 | Lease window (ms) before a stuck claim becomes reclaimable.                                          |
+| `OUTBOX_MAX_ATTEMPTS`     | no       | `2`                      | Per-event max attempts before quarantine (`failed_at` stamp).                                        |
 | `OUTBOX_RETENTION_MS`     | no       | `604800000` (7 days)     | Retention window before processed outbox rows are pruned.                                            |
 
 The outbox tuning variables are shared with the Cloudflare runtime; the schema is declared once in `packages/core/src/application/di/env.ts` and consumed by both `serverNode.ts` and the wrangler `[vars]` readers.
@@ -116,14 +116,14 @@ When the `busy_timeout` wait on another process runs out, the write fails with `
 
 ## Worker runner (relay / consumer / pruner)
 
-`apps/web/app/worker/node/runner.ts#createNodeWorkerRunner` is the same-process orchestrator for the four roles that ship as separate Workers on Cloudflare.
+`apps/web/app/worker/node/runner.ts#createNodeWorkerRunner` is the same-process orchestrator for the background roles that the D1 Worker runs from its `queue` and `scheduled` handlers.
 
-| Role     | Cloudflare                              | Node                                                                                                              |
-| -------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Relay    | 5-minute cron + `RELAY` Service Binding | 60-second `setInterval` fallback + `InProcessRelayTrigger.kick()` from the request-path UoW (`setImmediate` fan)  |
-| Consumer | Queue subscriber                        | `InMemoryQueueDispatcher` — relay hands a decoded batch to the dispatcher, which invokes the consumer handler     |
-| Pruner   | Daily cron                              | 24-hour `setInterval`                                                                                             |
-| DLQ      | Dedicated Worker over `events-dlq`      | `processOutboxEvents` already logs `[outbox] quarantining event …` when `failed_at` is stamped — no separate sweep |
+| Role     | Cloudflare (D1)                                | Node                                                                                                               |
+| -------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Relay    | `waitUntil` after the response + 5-minute cron | 60-second `setInterval` fallback + `InProcessRelayTrigger.kick()` from the request-path UoW (`setImmediate` fan)   |
+| Consumer | Queue subscriber                               | `InMemoryQueueDispatcher` — relay hands a decoded batch to the dispatcher, which invokes the consumer handler      |
+| Pruner   | Daily cron                                     | 24-hour `setInterval`                                                                                              |
+| DLQ      | Queue consumer of `events-dlq`                 | `processOutboxEvents` already logs `[outbox] quarantining event …` when `failed_at` is stamped — no separate sweep |
 
 `runner.start()`:
 
@@ -135,17 +135,15 @@ Concurrent kicks are collapsed: the periodic fallback and request-path kicks sha
 
 ### Consumer handler
 
-`consumerHandler` is a required dependency on `createNodeWorkerRunner` so wiring is explicit at the type level. `apps/web/app/server.node.ts` passes an inline `async () => {}` as the template default — replace it with your application-specific subscriber. Idempotency is enforced by the dispatcher before the handler runs, so handlers stay idempotent without per-handler bookkeeping.
+`consumerHandler` is a required dependency on `createNodeWorkerRunner` so wiring is explicit at the type level. `apps/web/app/server.node.ts` passes an inline `async () => {}` as the template default — replace it with your application-specific subscriber. An event is recorded as processed only after the handler succeeds, and later deliveries of it are skipped. A failed handler leaves the outbox row to be retried with backoff until `OUTBOX_MAX_ATTEMPTS`, then quarantined. The handler must be idempotent.
 
 ## Migrations
 
 The canonical schema lives at `packages/core/src/adapters/d1/schema.ts`; `packages/core/src/adapters/libsql/schema.ts` re-exports it so both runtimes share an identical type-level surface.
 
 ```bash
-pnpm db:generate           # alias of db:generate:node
-pnpm db:generate:node      # drizzle-kit generate → packages/core/src/adapters/libsql/migrations/
-pnpm db:generate:cf        # drizzle-kit generate → packages/core/src/adapters/d1/migrations/ (mirror)
-pnpm db:migrate            # alias of db:migrate:node
+pnpm db:generate:cf        # drizzle-kit generate → packages/core/src/adapters/d1/migrations/
+pnpm db:generate:node      # drizzle-kit generate → packages/core/src/adapters/libsql/migrations/ (mirror)
 pnpm db:migrate:node       # tsx apps/web/scripts/migrate.node.ts — applies libSQL migrations
 ```
 
@@ -154,9 +152,9 @@ Workflow:
 1. Edit `packages/core/src/adapters/d1/schema.ts`.
 2. `pnpm db:generate:cf` to author the SQL (this is the source of truth).
 3. `pnpm db:generate:node` to mirror it under `packages/core/src/adapters/libsql/migrations/`.
-4. `pnpm db:migrate` to apply against the local libSQL file.
+4. `pnpm db:migrate:node` to apply against the local libSQL file.
 
-Drizzle's programmatic migrator writes its bookkeeping into the `__drizzle_migrations` table inside the database, so re-running `pnpm db:migrate` is idempotent.
+Drizzle's programmatic migrator writes its bookkeeping into the `__drizzle_migrations` table inside the database, so re-running `pnpm db:migrate:node` is idempotent.
 
 ## Graceful shutdown
 
@@ -182,7 +180,7 @@ The Node runtime is **single-writer, single-process**. libSQL's embedded driver 
 
 Implications:
 
-- Run exactly one instance of `pnpm start` against a given `apps/web/data/app.db` path.
+- Run exactly one instance of `pnpm start:node` against a given `apps/web/data/app.db` path.
 - Horizontal scaling (multiple Node processes behind a load balancer sharing one DB file) is **not supported** in this template. Promote to the Cloudflare runtime, or front the libSQL data with a Turso remote URL (see *Known limitations* below).
 - Vertical scaling (a single beefier machine) works fine — WAL allows many concurrent readers against the single writer.
 
@@ -197,4 +195,4 @@ Structured logging via `pino` or similar is a deliberate non-goal of the current
 - **Single-process only.** No clustering / multi-process worker fanout. If you need that, deploy the Cloudflare runtime.
 - **Turso remote mode is not exercised.** The libSQL client can in principle open a `libsql://` URL with `DATABASE_AUTH_TOKEN`, and the env schema accepts it, but the template does not ship operational guidance for remote mode (replication, embedded replica, sync strategy). Treat it as experimental.
 - **No application-level encryption-at-rest helper.** `DATABASE_ENCRYPTION_KEY` is passed straight to the driver; key management is your responsibility.
-- **No built-in DLQ surface.** Quarantined outbox rows (`failed_at IS NOT NULL`) are visible only through the log line `[outbox] quarantining event …` and direct SQL inspection. The CF runtime has a dedicated DLQ Worker; the Node runtime intentionally does not duplicate it.
+- **No built-in DLQ surface.** Quarantined outbox rows (`failed_at IS NOT NULL`) are visible only through the log line `[outbox] quarantining event …` and direct SQL inspection. The CF runtime consumes a DLQ; the Node runtime intentionally does not duplicate it.
