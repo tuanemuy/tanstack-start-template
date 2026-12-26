@@ -21,7 +21,7 @@
     "start:node": "tsx --env-file-if-exists=.env scripts/listen.node.ts",
     "start:node:prod": "node --env-file-if-exists=.env scripts/listen.node.mjs",
     "start:cf": "wrangler dev",
-    "start:do": "wrangler dev --config wrangler.do.toml",
+    "start:do": "wrangler dev",
     "start:gcp": "node scripts/listen.gcp.mjs",
     "preview": "vite preview --config vite.config.cloudflare.ts",
     "typecheck": "tsc",

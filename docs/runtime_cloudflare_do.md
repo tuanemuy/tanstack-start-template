@@ -83,14 +83,19 @@ Keep per-object storage limits in mind: quarantined outbox rows are never auto-d
 
 ## Deployment
 
-`wrangler.do.toml` is **local-dev shaped** (unsuffixed resource names), mirroring `wrangler.toml`'s role in the D1 runtime. To deploy, copy it into stage-suffixed variants (rename the Workers, the queues, and the consumer/DLQ `script_name` references), create the two queues once per stage, then:
+`wrangler.do.toml` is **local-dev shaped** (unsuffixed resource names), mirroring `wrangler.toml`'s role in the D1 runtime. To deploy, copy it to `apps/web/wrangler.do.<stage>.toml` (rename the Workers, the queues, and the consumer/DLQ `script_name` references, and set each `APP_URL`), create the two queues once per stage, then:
 
 ```bash
-pnpm --filter @repo/web build:do
-wrangler deploy --config apps/web/wrangler.do.<stage>.toml               # app + DO
-wrangler deploy --config apps/web/wrangler.do.<stage>.toml --env consumer
-wrangler deploy --config apps/web/wrangler.do.<stage>.toml --env dlq
+# app + DO
+WRANGLER_CONFIG=wrangler.do.<stage>.toml pnpm --filter @repo/web build:do
+pnpm --filter @repo/web exec wrangler deploy
+
+# consumer / DLQ
+pnpm --filter @repo/web exec wrangler deploy --config wrangler.do.<stage>.toml --env consumer
+pnpm --filter @repo/web exec wrangler deploy --config wrangler.do.<stage>.toml --env dlq
 ```
+
+Add `--dry-run` to any `wrangler deploy` to check it first. The app Worker needs the Vite build, so its `wrangler deploy` takes no `--config` and ships the config the build emitted. The consumer and DLQ have no Vite build; Wrangler bundles them from source. Deploy the app first: the other two bind to its Durable Object class. The build output is left targeting that stage, so run `build:do` again before the next `start:do`.
 
 The `[[migrations]]` block (`new_sqlite_classes = ["TodoStateObject"]`) must accompany the first deploy of the app Worker — it is what makes the DO SQLite-backed.
 
