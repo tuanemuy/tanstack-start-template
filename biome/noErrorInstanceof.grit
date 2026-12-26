@@ -1,0 +1,11 @@
+language js
+
+// Driver errors such as `LibsqlError` have no guard to use instead.
+`$_ instanceof $class` where {
+  $class <: r"^\w+Error$",
+  ! $class <: r"^Libsql\w*$",
+  register_diagnostic(
+    span=$class,
+    message="Use the class's `isXxx` guard. `instanceof` is false for an error thrown in the other module graph (SSR / RSC)."
+  )
+}
