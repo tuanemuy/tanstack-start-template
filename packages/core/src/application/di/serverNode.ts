@@ -12,7 +12,6 @@ import { SystemClock } from "../ports/clock";
 import { UuidV7Generator } from "../ports/idGenerator";
 import { ConsoleLogger } from "../ports/logger";
 import { NoopRelayTrigger, type RelayTrigger } from "../ports/relayTrigger";
-import type { TuningEnv } from "./env";
 import type {
   AppConfig,
   RequestContainer,
@@ -57,24 +56,6 @@ export function readNodeServerEnv(
   source: Readonly<Record<string, string | undefined>> = process.env,
 ): NodeServerEnv {
   return nodeServerEnvSchema.parse(source);
-}
-
-/** Projection of {@link NodeServerEnv} to the runtime-agnostic tuning shape. */
-export function nodeServerEnvToTuningEnv(env: NodeServerEnv): TuningEnv {
-  return {
-    ...(env.OUTBOX_BATCH_SIZE !== undefined
-      ? { OUTBOX_BATCH_SIZE: env.OUTBOX_BATCH_SIZE }
-      : {}),
-    ...(env.OUTBOX_LEASE_MS !== undefined
-      ? { OUTBOX_LEASE_MS: env.OUTBOX_LEASE_MS }
-      : {}),
-    ...(env.OUTBOX_MAX_ATTEMPTS !== undefined
-      ? { OUTBOX_MAX_ATTEMPTS: env.OUTBOX_MAX_ATTEMPTS }
-      : {}),
-    ...(env.OUTBOX_RETENTION_MS !== undefined
-      ? { OUTBOX_RETENTION_MS: env.OUTBOX_RETENTION_MS }
-      : {}),
-  };
 }
 
 function buildSharedDeps(): SharedDeps {

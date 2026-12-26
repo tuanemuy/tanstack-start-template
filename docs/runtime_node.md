@@ -55,11 +55,11 @@ For `pnpm dev:node` the vite dev server does not load `.env` files into `process
 | `DATABASE_AUTH_TOKEN`     | no       | (unset)                  | Bearer token for remote libSQL / Turso. Leave unset for local files.                                 |
 | `DATABASE_ENCRYPTION_KEY` | no       | (unset)                  | Encryption key for encrypted libSQL databases. Leave unset for plaintext.                            |
 | `OUTBOX_BATCH_SIZE`       | no       | `100`                    | Max outbox rows claimed per relay tick.                                                              |
-| `OUTBOX_LEASE_MS`         | no       | `300000`                 | Lease window (ms) before a stuck claim becomes reclaimable.                                          |
+| `OUTBOX_LEASE_MS`         | no       | `300000`                 | Lease window (ms) before a stuck claim becomes reclaimable. Keep it longer than a batch takes.       |
 | `OUTBOX_MAX_ATTEMPTS`     | no       | `2`                      | Per-event max attempts before quarantine (`failed_at` stamp).                                        |
 | `OUTBOX_RETENTION_MS`     | no       | `604800000` (7 days)     | Retention window before processed outbox rows are pruned.                                            |
 
-The outbox tuning variables share their names and defaults with the Cloudflare runtime (`packages/core/src/application/di/env.ts`). `serverNode.ts` accepts them, but `server.node.ts` does not pass them to the worker runner, so setting one has no effect and the defaults above apply.
+The outbox tuning variables share their names and defaults with the Cloudflare runtime (`packages/core/src/application/di/env.ts`).
 
 ## The libSQL data file
 
@@ -131,11 +131,11 @@ When the `busy_timeout` wait on another process runs out, the write fails with `
 - Registers the two intervals and `process.on("SIGTERM" | "SIGINT", …)` handlers.
 - Returns synchronously; the timers `unref` so short-lived scripts and tests can exit naturally.
 
-At most one kicked run is in flight; kicks that arrive meanwhile collapse into one re-run after it. The periodic fallback runs on its own and may overlap a kicked run; the claim keeps the two from taking the same outbox row. Lease semantics still apply across process restarts — a crashed worker's claim is reclaimable once the lease (5 minutes) lapses.
+At most one kicked run is in flight; kicks that arrive meanwhile collapse into one re-run after it. The periodic fallback runs on its own and may overlap a kicked run; the claim keeps the two from taking the same outbox row. Lease semantics still apply across process restarts — a crashed worker's claim is reclaimable once the lease (`OUTBOX_LEASE_MS`) lapses.
 
 ### Consumer handler
 
-`consumerHandler` is a required dependency on `createNodeWorkerRunner` so wiring is explicit at the type level. `apps/web/app/server.node.ts` passes an inline `async () => {}` as the template default — replace it with your application-specific subscriber. An event is recorded as processed only after the handler succeeds, and later deliveries of it are skipped. A failed delivery (the processed check, the handler or the record) leaves the outbox row to be retried with backoff, and the row's second failed attempt quarantines it (`DEFAULT_MAX_ATTEMPTS`). The handler must be idempotent.
+`consumerHandler` is a required dependency on `createNodeWorkerRunner` so wiring is explicit at the type level. `apps/web/app/server.node.ts` passes an inline `async () => {}` as the template default — replace it with your application-specific subscriber. An event is recorded as processed only after the handler succeeds, and later deliveries of it are skipped. A failed delivery (the processed check, the handler or the record) leaves the outbox row to be retried with backoff, and the row is quarantined once its failed attempts reach `OUTBOX_MAX_ATTEMPTS`. The handler must be idempotent.
 
 ## Migrations
 
