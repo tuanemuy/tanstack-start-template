@@ -56,7 +56,7 @@ For local container runs, pass `--env-file=apps/web/.env.gcp` to `docker run` (o
 | --------------------------------- | --------------------------- | ------- | --------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`                    | all roles                   | —       | libSQL URL (`libsql://...` for Turso).                                                        |
 | `DATABASE_AUTH_TOKEN`             | all roles                   | —       | Turso bearer token. Prefer Secret Manager via `DATABASE_AUTH_TOKEN_SECRET_NAME`.              |
-| `APP_URL`                         | all roles                   | —       | Public origin for absolute-URL building.                                                      |
+| `APP_URL`                         | all roles                   | —       | Public origin. Builds absolute URLs, and the CSRF check on server functions accepts it as an origin. |
 | `WORKER_ROLE`                     | all roles                   | `app`   | One of `app`, `relay`, `consumer`, `pruner`, `dlq`. Drives the role dispatch in `server.gcp.ts`. |
 | `GCP_PROJECT_ID`                  | `relay`                     | (auto)  | Pub/Sub client project. Defaults to the Cloud Run metadata server.                            |
 | `EVENTS_TOPIC`                    | `relay`                     | —       | Pub/Sub topic the relay publishes to (no `projects/...` prefix).                              |

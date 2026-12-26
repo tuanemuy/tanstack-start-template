@@ -37,7 +37,7 @@ Requests reach the Node process through a `mod_proxy` rewrite in `.htaccess`, so
 
 ## Setup
 
-1. Add the subdomain in the hosting control panel and enable its free SSL certificate. The control panel is what replaces the reverse-proxy and certificate work you would otherwise do by hand.
+1. Add the subdomain in the hosting control panel and enable its free SSL certificate and its HTTP-to-HTTPS redirect. On a page opened over `http://`, the CSRF check rejects every server function request. The control panel is what replaces the reverse-proxy and certificate work you would otherwise do by hand.
 
 2. Copy this directory to the server and provision the site:
 
