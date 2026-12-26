@@ -87,8 +87,8 @@ Keep per-object storage limits in mind: quarantined outbox rows are never auto-d
 
 ```bash
 # app + DO
-WRANGLER_CONFIG=wrangler.do.<stage>.toml pnpm --filter @repo/web build:do
-pnpm --filter @repo/web exec wrangler deploy
+WRANGLER_CONFIG=wrangler.do.<stage>.toml pnpm --filter @repo/web build:do \
+  && pnpm --filter @repo/web exec wrangler deploy
 
 # consumer / DLQ
 pnpm --filter @repo/web exec wrangler deploy --config wrangler.do.<stage>.toml --env consumer
