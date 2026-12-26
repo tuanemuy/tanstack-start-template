@@ -10,7 +10,11 @@ export const appServerErrorAdapter = createSerializationAdapter<
   SerializedError
 >({
   key: "AppServerError",
-  test: (value): value is AppServerError => value instanceof AppServerError,
+  // Server functions run in the RSC module graph and this adapter in the SSR
+  // one. Each graph has its own `AppServerError` class, so `instanceof` is
+  // false for every error a server function throws.
+  test: (value): value is AppServerError =>
+    value instanceof Error && value.name === "AppServerError",
   toSerializable: (value) => value.serialized,
   fromSerializable: (value) => new AppServerError(value),
 });

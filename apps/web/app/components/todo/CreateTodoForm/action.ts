@@ -6,7 +6,7 @@ import { createTodoSchema } from "../schema";
 
 export const createTodoFn = createServerFn({ method: "POST" })
   .middleware([errorResponseMiddleware])
-  .inputValidator(validateInput(createTodoSchema))
+  .validator(validateInput(createTodoSchema))
   .handler(async ({ data }) => {
     const { container, module } = await loadServerDeps(
       () => import("@repo/core/application/todo/createTodo"),

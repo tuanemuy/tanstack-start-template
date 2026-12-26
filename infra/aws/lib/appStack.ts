@@ -28,6 +28,7 @@ import {
   AllowedMethods,
   CachePolicy,
   Distribution,
+  OriginRequestPolicy,
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { HttpOrigin, S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
@@ -221,6 +222,9 @@ export class AppStack extends Stack {
         allowedMethods: AllowedMethods.ALLOW_ALL,
         // The app produces dynamic HTML / RSC payloads — bypass the cache.
         cachePolicy: CachePolicy.CACHING_DISABLED,
+        // Without this CloudFront drops the viewer's headers and query string,
+        // which server functions and their CSRF check read.
+        originRequestPolicy: OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
       },
       additionalBehaviors: {
         "/assets/*": {
