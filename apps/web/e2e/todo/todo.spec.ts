@@ -102,7 +102,7 @@ test("resubmitting a create whose response was lost adds only one todo", async (
 
   await submitNewTodo(page, title);
   const lost = await held;
-  await lost.fetch();
+  expect((await lost.fetch()).ok()).toBe(true);
   await lost.abort();
   await expect(page.getByText(ERROR_MESSAGE)).toBeVisible();
 
