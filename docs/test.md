@@ -76,3 +76,29 @@ Coverage numbers are not enforced. Rules of thumb:
 - **Domain**: aim for ~100%. Logic is local and easy to fully cover, and a missing test translates directly into a broken invariant.
 - **Application + Adapter (integration)**: per "representative path". Provide at least one for each route, such as OCC success / OCC failure, same-tx placement of the outbox, per-row isolation of relay-worker decode failures, and the race of a concurrent delete. For usecase orchestration coverage, prioritize confirming it "ran on a real DB" via integration over exhaustive coverage with fakes.
 - **Frontend**: the bare minimum. The server function's wire-type boundary and UI logic are broadly covered by the behavior of Conform / Zod and `useActionState` / `useOptimistic`.
+
+## Writing tests
+
+- Write a test from the spec, before reading the implementation. A test fitted to the implementation shares its assumptions and misses the same mistakes.
+- Pin the spec down with example tests first. Once several examples say the same thing, fold them into a property and keep only the examples worth reading as the spec.
+- When a property test fails, add the shrunk input as an example test before fixing the bug.
+
+## Usecase property tests
+
+`packages/core/src/application/todo/__tests__/todo.property.integration.test.ts` runs random sequences of usecases against real D1 and compares the rows and outbox events with a plain `Map` model.
+
+- **Naming**: `**/__tests__/<target>.property.integration.test.ts`. The suite is part of `pnpm test:integration:cf`.
+- **Cleanup**: the global `beforeEach` runs once per test, not once per fast-check run. Delete the rows in `asyncProperty(...).beforeEach(...)`.
+- **Run count**: `FC_NUM_RUNS` sets it. The default is 100, and `.github/workflows/nightly.yml` uses 1000. A larger count needs a longer `--testTimeout`.
+
+```bash
+FC_NUM_RUNS=1000 pnpm test:integration:cf property.integration --testTimeout 120000
+```
+
+## Mutation tests
+
+`pnpm test:mutation` runs Stryker: it breaks `packages/core/src/domain` in small ways (mutants) and reruns the unit tests for each one. A mutant that survives is a change no test notices.
+
+- It runs nightly and on demand (`.github/workflows/nightly.yml`), not on pull requests. The survivors are listed in the job log.
+- The score is not enforced, and 100% is not the goal. Add a test when a survivor breaks the spec; leave the ones that do not change behavior.
+- Changes to string literals are excluded in `stryker.config.json`.

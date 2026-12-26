@@ -91,5 +91,7 @@ export default defineConfig({
       "apps/web/app/worker/node/**",
     ],
     setupFiles: ["packages/core/src/adapters/d1/__tests__/setup.ts"],
+    // The Workers isolate does not see the host's environment variables.
+    env: { FC_NUM_RUNS: process.env.FC_NUM_RUNS ?? "100" },
   },
 });
