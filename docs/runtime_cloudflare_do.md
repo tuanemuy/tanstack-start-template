@@ -95,7 +95,7 @@ pnpm --filter @repo/web exec wrangler deploy --config wrangler.do.<stage>.toml -
 pnpm --filter @repo/web exec wrangler deploy --config wrangler.do.<stage>.toml --env dlq
 ```
 
-Add `--dry-run` to any `wrangler deploy` to check it first. The app Worker needs the Vite build, so its `wrangler deploy` takes no `--config` and ships the config the build emitted. The consumer and DLQ have no Vite build; Wrangler bundles them from source. Deploy the app first: the other two bind to its Durable Object class. The build output is left targeting that stage, so run `build:do` again before the next `start:do`.
+Add `--dry-run` to any `wrangler deploy` to check it first. The app Worker needs the Vite build, so its `wrangler deploy` takes no `--config` and ships the config the build emitted. Wrangler bundles the consumer and DLQ from source. Build and deploy the app first: the other two bind to its Durable Object class and inherit its `[assets]`, so `dist/client` must exist. The build output is left targeting that stage, so run `build:do` again before the next `start:do`.
 
 The `[[migrations]]` block (`new_sqlite_classes = ["TodoStateObject"]`) must accompany the first deploy of the app Worker — it is what makes the DO SQLite-backed.
 

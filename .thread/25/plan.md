@@ -37,4 +37,6 @@ stage の設定は、`wrangler.do.toml` の `tanstack-start-template-do` をす�
 | AC3 | dry-run は成功。dry-run なしでは、どちらも `new_sqlite_classes: ["TodoStateObject"]` を送る | dry-run は成功し、`TODO_STATE` は `defined in …-do-staging`。dry-run なしでは migration を送らない（app は送る） |
 | AC4 | AC1 と同じ 3 件で起動しない | `/todo` が 200 で画面の HTML を返す |
 
+`dist/` が無いと consumer の dry-run は `assets.directory` が無いエラーで止まる。手順は app の build を先に置く。
+
 自動テストは足していない。変えたのは build と deploy の設定、コマンドだけで、上のコマンドが直接確かめる。
