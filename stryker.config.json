@@ -4,5 +4,6 @@
   "testRunner": "vitest",
   "mutate": ["packages/core/src/domain/**/*.ts", "!**/__tests__/**"],
   "mutator": { "excludedMutations": ["StringLiteral"] },
-  "reporters": ["clear-text", "progress"]
+  "reporters": ["clear-text", "progress"],
+  "cleanTempDir": "always"
 }

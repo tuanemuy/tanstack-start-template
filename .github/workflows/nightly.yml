@@ -48,6 +48,6 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Property tests
-        run: pnpm test:integration:cf property.integration --testTimeout 120000
+        run: pnpm test:integration:cf property.integration
         env:
           FC_NUM_RUNS: 1000

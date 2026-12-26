@@ -57,6 +57,7 @@ Fakes for repositories, the UoW, and the Clock are intentionally not kept.
 ## Timeout / flakiness
 
 - The configs currently use Vitest's default timeouts. Unit tests finish in a few hundred milliseconds; if an integration test needs a longer ceiling, set it in the runtime-specific integration config rather than slowing the unit suite.
+- The exception is `vitest.config.integration.ts`, which raises the timeout to 120 s, for property tests with a large run count.
 - No adapter retries. On libSQL, a write that waits on a lock held by another connection blocks the event loop for `busy_timeout` (5 s by default) before it fails with `SQLITE_BUSY`; a test that exercises that path passes a short `busyTimeoutMs` to `createTestContainer`.
 
 ## Commands
@@ -89,10 +90,10 @@ Coverage numbers are not enforced. Rules of thumb:
 
 - **Naming**: `**/__tests__/<target>.property.integration.test.ts`. The suite is part of `pnpm test:integration:cf`.
 - **Cleanup**: the global `beforeEach` runs once per test, not once per fast-check run. Delete the rows in `asyncProperty(...).beforeEach(...)`.
-- **Run count**: `FC_NUM_RUNS` sets it. The default is 100, and `.github/workflows/nightly.yml` uses 1000. A larger count needs a longer `--testTimeout`.
+- **Run count**: `FC_NUM_RUNS` sets it. The default is 100, and `.github/workflows/nightly.yml` uses 1000.
 
 ```bash
-FC_NUM_RUNS=1000 pnpm test:integration:cf property.integration --testTimeout 120000
+FC_NUM_RUNS=1000 pnpm test:integration:cf property.integration
 ```
 
 ## Mutation tests
