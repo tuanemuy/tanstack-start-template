@@ -86,8 +86,8 @@ function predict(
   return changed ? { ...next, version: todo.version + 1 } : todo;
 }
 
-// `size: "max"`: by default fast-check favours sequences too short to reach a
-// repeated update.
+// `size: "max"`: fast-check's default size generates shorter sequences, which
+// miss a repeated update more often.
 const operations = fc.array(operation, { maxLength: 12, size: "max" });
 
 describe("todo usecases (property)", () => {
