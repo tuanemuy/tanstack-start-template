@@ -22,10 +22,12 @@
 | 箇所 | 確かめ方 |
 | --- | --- |
 | `runner.ts` の relay と pruner | 上のテストと実測 |
-| `listen.node.mjs`（`boot()` の失敗を受ける） | 不正な値の実測 |
+| `listen.node.mjs`（`boot()` の失敗を受ける） | 上の実測 |
+| `listen.node.ts`（同上） | `pnpm start:node` に `OUTBOX_BATCH_SIZE=abc` を渡すと終了コード 1 |
+| `server.node.ts` の `getOrStartBoot`（同上。`pnpm dev:node` が通る） | `OUTBOX_BATCH_SIZE=abc` ではリクエストに 500 を返し、ログに `ZodError` が出る |
 | 消した `nodeServerEnvToTuningEnv` の参照 | `grep` で 0 件、`pnpm typecheck` |
 
-`listen.node.ts` と `pnpm dev:node` は同じ `boot()` を呼ぶ。この 2 つの経路では実測していない。
+`listen.node.ts` と `dev:node` でも、`OUTBOX_MAX_ATTEMPTS=1` で 1 回の失敗が隔離されることを実測した。
 
 ## 自動検証
 

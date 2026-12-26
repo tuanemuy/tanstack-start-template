@@ -14,13 +14,12 @@ let server: NodeServerBoot | null = null;
 
 beforeEach(async () => {
   container = await createTestContainer();
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 });
 
 afterEach(async () => {
   await server?.shutdown();
   server = null;
-  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   container.close();
 });
@@ -63,6 +62,7 @@ it("applies the OUTBOX_* variables to the relay and the pruner", async () => {
   vi.stubEnv("OUTBOX_LEASE_MS", "1000");
   vi.stubEnv("OUTBOX_MAX_ATTEMPTS", "1");
   vi.stubEnv("OUTBOX_RETENTION_MS", String(30 * MINUTE));
+  const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
   server = await boot();
 
   // The first tick reclaims the row whose 1 s lease has lapsed and quarantines
@@ -72,7 +72,8 @@ it("applies the OUTBOX_* variables to the relay and the pruner", async () => {
   });
   expect((await rows()).get(waiting.id)?.attempts).toBe(0);
 
-  vi.advanceTimersByTime(DAY);
+  const prune = setIntervalSpy.mock.calls.find(([, ms]) => ms === DAY)?.[0];
+  prune?.();
   await vi.waitFor(async () => {
     expect((await rows()).has(processed.id)).toBe(false);
   });

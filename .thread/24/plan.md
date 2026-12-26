@@ -18,7 +18,7 @@ Node ランタイムで `OUTBOX_*` を設定すると、relay と pruner がそ�
 | R8 | `docs/runtime_node.md` の固定値の隔離の回数（`DEFAULT_MAX_ATTEMPTS`）を直す | AC4 |
 | R9 | `apps/web/.env.example` のコメントを直す | AC4 |
 
-- AC1: `boot()` で起動した Node サーバーが、設定した 4 つの値で relay と pruner を動かす。値を渡さなければ同じ確かめが失敗する（自動テスト、`pnpm build:node` の成果物の変更前後の実測。24 時間の prune の間隔は、テストでは偽タイマー、実測では preload で縮める）
+- AC1: `boot()` で起動した Node サーバーが、設定した 4 つの値で relay と pruner を動かす。値を渡さなければ同じ確かめが失敗する（自動テスト、`pnpm build:node` の成果物の変更前後の実測。24 時間の prune の間隔は、テストでは登録された callback を直接呼び、実測では preload で縮める）
 - AC2: 未設定なら今の既定値で動く。不正な値（空文字を含む）なら、`listen.node` で起動したサーバーが終了コード 1 で終わる（実測）
 - AC3: `nodeServerEnvToTuningEnv` が `apps` と `packages` に無く、型検査が通る（コマンド出力）
 - AC4: R6〜R9 の文書と、`OUTBOX_LEASE_MS` を変えるときの条件が、変更後の振る舞いと一致する（差分）
