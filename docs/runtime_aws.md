@@ -119,7 +119,7 @@ pnpm deploy:aws:staging              # cdk deploy AppStack-staging
 pnpm deploy:aws:production           # cdk deploy AppStack-production
 ```
 
-After the first deploy, read `DistributionUrl` from the stack outputs and feed it back as `APP_URL_<STAGE>` on subsequent deploys so the app builds canonical / OG URLs against the real origin.
+After the first deploy, read `DistributionUrl` from the stack outputs and feed it back as `APP_URL_<STAGE>` on subsequent deploys so the app builds canonical / OG URLs against the real origin and the CSRF check on server functions accepts it as an origin.
 
 The `app` Lambda picks up the freshly-built `apps/web/dist/server/server.aws.js` because every `deploy:aws:*` script runs `pnpm build:aws` first; client assets are deployed via the `BucketDeployment` construct in the same `cdk deploy` invocation.
 

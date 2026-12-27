@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // Transport-boundary schemas — shape / DoS checks only. Independent of
-// `@/core/domain/todo/*` so the client bundle that runs `inputValidator`
+// `@/core/domain/todo/*` so the client bundle that runs `validator`
 // never pulls in domain code.
 export const TODO_TITLE_MAX_LENGTH = 140;
 

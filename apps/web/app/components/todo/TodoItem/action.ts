@@ -6,7 +6,7 @@ import { changeTodoStatusSchema, renameTodoSchema } from "../schema";
 
 export const changeTodoStatusFn = createServerFn({ method: "POST" })
   .middleware([errorResponseMiddleware])
-  .inputValidator(validateInput(changeTodoStatusSchema))
+  .validator(validateInput(changeTodoStatusSchema))
   .handler(async ({ data }) => {
     const { container, module } = await loadServerDeps(
       () => import("@repo/core/application/todo/changeTodoStatus"),
@@ -16,7 +16,7 @@ export const changeTodoStatusFn = createServerFn({ method: "POST" })
 
 export const renameTodoFn = createServerFn({ method: "POST" })
   .middleware([errorResponseMiddleware])
-  .inputValidator(validateInput(renameTodoSchema))
+  .validator(validateInput(renameTodoSchema))
   .handler(async ({ data }) => {
     const { container, module } = await loadServerDeps(
       () => import("@repo/core/application/todo/renameTodo"),
