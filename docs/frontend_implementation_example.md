@@ -887,12 +887,12 @@ The template uses neither. Both are experimental and their APIs may change, and 
 
 ### Deferred hydration (`<Hydrate>`)
 
-[`<Hydrate>`](https://tanstack.com/start/latest/docs/framework/react/guide/deferred-hydration) keeps the server-rendered HTML of the initial page and delays both the hydration and the JavaScript of that part until a condition such as `visible()` is met. Use it for a heavy widget outside the first screen, such as a map or an editor. `/todo` has no such part: its list and form are used immediately.
+[`<Hydrate>`](https://tanstack.com/start/latest/docs/framework/react/guide/deferred-hydration) keeps the server-rendered HTML of the initial page and delays both the hydration and the JavaScript of that part until a condition such as `visible()` is met. `visible()` is met when the part comes within `rootMargin` of the viewport, 600px by default. Use `<Hydrate>` for a heavy widget well outside the first screen, such as a map or an editor. `/todo` has no such part: its list and form are used immediately.
 
 - Put `<Hydrate>` in a `"use client"` component and render that component from the server component. It then works in content delivered by `renderServerComponent`, awaited or streamed under `Deferred`. Calling `visible()` in a server component throws.
 - Do not import the heavy widget in that server component as well. Client components referenced from the same server chunk are loaded together, so its JavaScript can then load up front.
 - Do not wrap `Deferred` in `<Hydrate>`. Hydration waits, but the JavaScript of the client components in the streamed content is still loaded up front.
-- Pass `fallback` with `visible()`. After a client-side navigation there is no server HTML to keep, and the part stays empty until it is scrolled into view.
+- Pass `fallback` with `visible()`. After a client-side navigation there is no server HTML to keep, and the part stays empty until `visible()` is met.
 
 ### `ssr.streaming`
 
