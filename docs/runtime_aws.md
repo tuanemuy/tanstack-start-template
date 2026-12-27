@@ -55,11 +55,15 @@ Trigger model: the request-path Lambda kicks `relay` via async `Invoke` right af
 
 | Lambda       | Bundler           | Output                                                                       |
 | ------------ | ----------------- | ---------------------------------------------------------------------------- |
-| `app`        | Vite (`pnpm build:aws`) | `apps/web/dist/server/server.aws.js` — self-contained (`ssr.noExternal: true`); CDK `Code.fromAsset("apps/web/dist/server")` |
-| `relay` / `consumer` / `pruner` / `dlq` | CDK `NodejsFunction` (esbuild) | Bundled by CDK at synth time from `apps/web/app/worker/aws/<role>.ts` |
+| `app`        | Vite (`pnpm build:aws`) | `apps/web/dist/server/server.aws.js` — self-contained (`resolve.noExternal: true`); CDK `Code.fromAsset("apps/web/dist/server")` |
+| `relay` / `consumer` / `pruner` / `dlq` | CDK `NodejsFunction` (esbuild) | CommonJS `index.js`, bundled by CDK at synth time from `apps/web/app/worker/aws/<role>.ts` |
 | Client assets | Vite (`pnpm build:aws`) | `apps/web/dist/client/assets/*.<hash>.{js,css}` — uploaded to S3 by `BucketDeployment` |
 
 `@aws-sdk/*` is externalised in both pipelines: the Lambda Node.js 22 runtime ships AWS SDK v3 in `/var/runtime/node_modules`, so bundling it would only bloat the artifact.
+
+Both pipelines replace `@libsql/client` with `@libsql/client/web` (`resolve.alias` in `apps/web/vite.config.aws.ts`, `--alias` in `infra/aws/lib/appStack.ts`). The default entry loads a platform-specific native module for local databases, which the artifacts do not carry. The web entry accepts remote URLs only, so `DATABASE_URL` cannot be a `file:` URL on Lambda.
+
+CI synthesises the stack and imports the `app` and worker artifacts outside the repository, so a dependency missing from an artifact fails the build job.
 
 ## Environment variables
 
