@@ -1,7 +1,8 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
+import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
-import viteReact from "@vitejs/plugin-react";
+import viteReact, { reactCompilerPreset } from "@vitejs/plugin-react";
 import rsc from "@vitejs/plugin-rsc";
 import { defineConfig } from "vite";
 import { serverFnDiscovery } from "./vite/serverFnDiscovery.ts";
@@ -32,6 +33,7 @@ export default defineConfig({
     rsc(),
     serverFnDiscovery({ srcDirectory: "app" }),
     viteReact(),
+    babel({ presets: [reactCompilerPreset()] }),
   ],
   server: {
     port: 3000,

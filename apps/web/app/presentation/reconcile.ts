@@ -1,5 +1,4 @@
 import { useRouter } from "@tanstack/react-router";
-import { useCallback } from "react";
 
 /**
  * Returns the function a mutation awaits, inside its transition, to reconcile
@@ -15,5 +14,5 @@ import { useCallback } from "react";
  */
 export function useReconcile(): () => Promise<void> {
   const router = useRouter();
-  return useCallback(() => router.invalidate({ sync: true }), [router]);
+  return () => router.invalidate({ sync: true });
 }

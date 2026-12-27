@@ -91,7 +91,10 @@ export function TodoBoard({ todos, count }: Props) {
           setError((current) => (current === error ? null : current));
         });
       } catch (e) {
-        startTransition(() => setError(extractSerializedError(e)));
+        // Not inside the callback: React Compiler skips a component whose nested
+        // function captures a `catch` parameter.
+        const failure = extractSerializedError(e);
+        startTransition(() => setError(failure));
       }
     });
   };
