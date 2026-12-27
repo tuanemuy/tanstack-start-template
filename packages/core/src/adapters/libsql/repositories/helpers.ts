@@ -20,15 +20,6 @@ function findLibsqlError(error: unknown): LibsqlError | null {
   return null;
 }
 
-function findSqliteCode(error: unknown): string | null {
-  const libsql = findLibsqlError(error);
-  if (libsql === null) return null;
-  // Prefer the extended code so downstream branches see the specific kind.
-  if (libsql.extendedCode?.startsWith("SQLITE_")) return libsql.extendedCode;
-  if (libsql.code?.startsWith("SQLITE_")) return libsql.code;
-  return null;
-}
-
 /**
  * Batch index of the `_occ_guard` statement whose CHECK aborted the
  * batch, or `null` for any other error. Matches the constraint name so
@@ -43,14 +34,11 @@ export function occGuardViolationIndex(error: unknown): number | null {
   return libsql.statementIndex;
 }
 
-function constraintViolationCode(sqliteCode: string): string {
-  if (
-    sqliteCode === "SQLITE_CONSTRAINT_UNIQUE" ||
-    sqliteCode === "SQLITE_CONSTRAINT_PRIMARYKEY"
-  ) {
-    return "UNIQUE_VIOLATION";
-  }
-  if (sqliteCode === "SQLITE_CONSTRAINT_FOREIGNKEY") {
+// Reads the kind from SQLite's message: a remote database sends no
+// `extendedCode`, only the generic `SQLITE_CONSTRAINT`.
+function constraintViolationCode(message: string): string {
+  if (message.includes("UNIQUE constraint failed")) return "UNIQUE_VIOLATION";
+  if (message.includes("FOREIGN KEY constraint failed")) {
     return "FOREIGN_KEY_VIOLATION";
   }
   return "CONSTRAINT_VIOLATION";
@@ -64,10 +52,10 @@ export async function mapDbError<T>(
     return await fn();
   } catch (error) {
     if (isApplicationError(error)) throw error;
-    const sqliteCode = findSqliteCode(error);
-    if (sqliteCode?.startsWith("SQLITE_CONSTRAINT")) {
+    const libsql = findLibsqlError(error);
+    if (libsql?.code.startsWith("SQLITE_CONSTRAINT")) {
       throw new ConflictError(
-        constraintViolationCode(sqliteCode),
+        constraintViolationCode(libsql.message),
         message,
         error,
       );
