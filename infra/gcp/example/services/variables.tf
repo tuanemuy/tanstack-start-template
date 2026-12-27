@@ -26,7 +26,7 @@ variable "turso_database_url" {
 }
 
 variable "app_url" {
-  description = "Public origin of the app. Used by APP_URL for absolute-URL building."
+  description = "Public origin of the app, passed as APP_URL. Builds absolute URLs, and the CSRF check on server functions accepts it as an origin."
   type        = string
 }
 

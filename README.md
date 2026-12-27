@@ -117,6 +117,7 @@ pnpm format:check
 pnpm test                        # unit + integration
 pnpm test:unit                   # Vitest (unit)
 pnpm test:integration            # integration suites
+pnpm test:e2e                    # Playwright (Chromium, Cloudflare D1)
 ```
 
 Recommended routine after changes:

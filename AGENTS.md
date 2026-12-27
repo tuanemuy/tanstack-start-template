@@ -31,7 +31,9 @@ Run from the repo root — root scripts delegate to `@repo/web` where relevant:
 - `pnpm dev` / `pnpm build` / `pnpm start`
 - `pnpm lint` / `pnpm lint:fix` / `pnpm format` / `pnpm format:check` (Biome, whole repo)
 - `pnpm typecheck` (root `tsc` for the vitest configs + `pnpm -r typecheck` across packages)
-- `pnpm test` / `pnpm test:unit` / `pnpm test:integration` (vitest runs at the root, spanning `apps/web` and `packages/core`). Read `docs/test.md` before writing or changing a test.
+- `pnpm test` / `pnpm test:unit` / `pnpm test:integration` (vitest runs at the root, spanning `apps/web` and `packages/core`)
+- `pnpm test:e2e` (Playwright over the Cloudflare D1 build; not part of `pnpm test`)
+- Read `docs/test.md` before writing or changing a test
 - Web-only scripts not delegated at the root: `pnpm --filter @repo/web <script>` (or run inside `apps/web`)
 
 After changes: `pnpm typecheck && pnpm lint:fix && pnpm format`.
@@ -69,7 +71,7 @@ Each of these is enforced in code and documented in library-level JSDoc at the r
 - **Outbox / domain events** — events collected during a UoW are persisted transactionally and dispatched out-of-band by a relay worker. Delivery is at-least-once with no ordering guarantee; consumers must be idempotent. The relay worker claims rows under a lease so multiple workers cannot dispatch the same row, and a crashed worker's claim is reclaimable once the lease lapses.
 - **Idempotent create** — the caller mints the aggregate id and resends the same one on failure; the creating usecase answers "same id, same content" as a replay (no write, no event) and "same id, different content" as a `ConflictError`. The client keeps the id across a failed attempt — a fresh id per submit would defeat it. `packages/core/src/application/todo/createTodo.ts` and `apps/web/app/components/todo/CreateTodoForm` are the reference.
 - **Retry strategy** — a failed database operation is never retried, in the adapter or above it. Adapters translate the driver error (`SystemError("DATABASE_ERROR")`, `ConflictError`) and let it surface; the caller may resend, which OCC and idempotent create make safe. Contention is designed out instead of retried: libSQL flushes every atomic write through one synchronous `db.batch()` (`docs/runtime_node.md`), and D1 leaves transient conditions to the binding. Redelivering a domain event is the outbox relay's job, not a retry of the write. There is intentionally no application-level OCC retry decorator.
-- **Input validation** — validated at exactly two points: the transport boundary (shape / DoS) and value-object construction (business invariants). Usecases trust the static type in between. On the frontend the transport boundary is the route's `validateSearch` (URL params) or `serverAction`'s `inputValidator` (client-posted payloads); `serverData` is **internal-only** and intentionally schemaless — never feed unvalidated external input through it. A caller-chosen aggregate id follows the same rule: its format is owned by the `IdGenerator` port, so the transport boundary parses it (`parseGeneratedId`, `apps/web/app/presentation/validator.ts`) into the `GeneratedId` brand the creating usecase requires — an id adapters would refuse to rehydrate cannot be passed to it.
+- **Input validation** — validated at exactly two points: the transport boundary (shape / DoS) and value-object construction (business invariants). Usecases trust the static type in between. On the frontend the transport boundary is the route's `validateSearch` (URL params) or `serverAction`'s `validator` (client-posted payloads); `serverData` is **internal-only** and intentionally schemaless — never feed unvalidated external input through it. A caller-chosen aggregate id follows the same rule: its format is owned by the `IdGenerator` port, so the transport boundary parses it (`parseGeneratedId`, `apps/web/app/presentation/validator.ts`) into the `GeneratedId` brand the creating usecase requires — an id adapters would refuse to rehydrate cannot be passed to it.
 
 ## Error handling
 
@@ -86,7 +88,7 @@ Each of these is enforced in code and documented in library-level JSDoc at the r
 
 ## Reference runtimes
 
-The template ships five reference runtime wirings — Node.js + libSQL (single process), Cloudflare Workers + D1 + Queues, Cloudflare Workers + Durable Objects + Queues (DO-local outbox relayed from the DO's Alarm), AWS Lambda + Turso + SQS, and GCP Cloud Run + Turso + Pub/Sub — as worked examples of swapping the adapter and entry-point layers while keeping `domain` / `application` / `presentation` intact. **Pick one and delete the others**, or keep multiple if you genuinely need multiple targets; the template does not assume you maintain a multi-runtime deployment.
+The template ships five reference runtime wirings — Node.js + libSQL (single process), Cloudflare Workers + D1 + Queues, Cloudflare Workers + Durable Objects + Queues (DO-local outbox relayed from the DO's Alarm), AWS Lambda + Turso + SQS, and GCP Cloud Run + Turso + Pub/Sub — as worked examples of swapping the adapter and entry-point layers while keeping `domain` / `application` / `presentation` intact. **Pick one and delete the others**, or keep multiple if you genuinely need multiple targets; the template does not assume you maintain a multi-runtime deployment. Remove the runtimes you delete from the matrices in `.github/workflows/ci.yml` as well.
 
 Entry points by runtime:
 

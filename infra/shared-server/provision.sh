@@ -99,7 +99,7 @@ provisioned ${DOMAIN} on port ${PORT}
   registry  : ${REGISTRY}
 
 next steps:
-  1. Enable the free SSL certificate for ${DOMAIN} in the control panel.
+  1. Enable the free SSL certificate and the HTTP-to-HTTPS redirect for ${DOMAIN} in the control panel.
   2. Add these to the GitHub repository secrets / variables:
        SHARED_SERVER_REMOTE_PATH = ${APPDIR}
        SHARED_SERVER_PM2_NAME    = ${DOMAIN}

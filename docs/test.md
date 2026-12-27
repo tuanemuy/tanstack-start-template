@@ -28,6 +28,12 @@ Tests are classified along two axes: **layer × purpose**. By separating a fast 
 - **When to use**: boundary values (TitleEmpty / TitleTooLong), state transitions (active ⇄ completed), invariants (monotonic increase of `version`). Keep custom arbitraries to the bare minimum, and use combinations of `fc.string()` / `fc.integer()` for anything that can be written that way.
 - **Naming**: `**/__tests__/<target>.property.test.ts` (e.g. `valueObject.property.test.ts`, `entity.property.test.ts`).
 
+### E2E (`pnpm test:e2e`)
+
+- **Targets**: the mutation and streaming promises in the Frontend section of `AGENTS.md`, checked in Chromium against the default runtime (Cloudflare D1).
+- **Dependencies**: Playwright Test. The script builds the app, migrates a fresh local D1 under `apps/web/.wrangler/e2e`, and serves the build output with `wrangler dev`. Install the browser once with `pnpm --filter @repo/web exec playwright install chromium`.
+- **Naming**: `apps/web/e2e/<feature>/<target>.spec.ts`. See the "E2E policy" section for what belongs here.
+
 ## Fake policy
 
 Currently the following two are the only fakes kept under `packages/core/src/application/__tests__/fakes/`:
@@ -48,6 +54,14 @@ Fakes for repositories, the UoW, and the Clock are intentionally not kept.
 - File names are `*.integration.test.ts`. The Node pool's `vitest.config.ts` excludes this pattern and runs only unit tests.
 - When writing tests that are conscious of concurrent / OCC, use patterns such as firing `run` simultaneously with `Promise.all` and observing `OptimisticLockFailure`. In D1's deferred-batch UoW, a race branches such that one side hits a CHECK violation on `_occ_guard` and the other gets an empty batch, so keep assertions loose enough to pass under either failure shape for stability.
 
+## E2E policy
+
+- Write an E2E test only for a promise of a frontend pattern, or for one happy path per scenario category. Branches, validation, and which error is shown belong to unit and integration tests.
+- Keep the E2E job on a PR within 5 minutes. When it goes over, apply these in order: shard it; run only `@smoke` tests on PRs and the full suite after merge or on a schedule; remove tests.
+- A test that passes only on retry is flaky: open an issue for it and quarantine it with `test.fixme` until it is fixed.
+- Create delays and failures with `page.route`, never with a fixed wait. Record states that last only a moment with a `MutationObserver`; `expect(locator)` retries and misses them.
+- All tests share one list and run in parallel. Give each todo a unique title, and don't assert on the `Todos (n)` count or the order.
+
 ## Property-based policy
 
 - fast-check is adopted mainly to verify **boundary values + invariants**.
@@ -64,9 +78,11 @@ Fakes for repositories, the UoW, and the Clock are intentionally not kept.
 
 | Purpose | Command |
 | --- | --- |
-| All | `pnpm test` |
+| Unit + integration | `pnpm test` |
 | Unit only | `pnpm test:unit` |
 | Integration only | `pnpm test:integration` |
+| E2E (not part of `pnpm test`) | `pnpm test:e2e` |
+| Mutation (not part of `pnpm test`) | `pnpm test:mutation` |
 | Todo application unit tests | `pnpm exec vitest run packages/core/src/application/todo` |
 | Todo domain unit tests | `pnpm exec vitest run packages/core/src/domain/todo` |
 
@@ -76,7 +92,7 @@ Coverage numbers are not enforced. Rules of thumb:
 
 - **Domain**: aim for ~100%. Logic is local and easy to fully cover, and a missing test translates directly into a broken invariant.
 - **Application + Adapter (integration)**: per "representative path". Provide at least one for each route, such as OCC success / OCC failure, same-tx placement of the outbox, per-row isolation of relay-worker decode failures, and the race of a concurrent delete. For usecase orchestration coverage, prioritize confirming it "ran on a real DB" via integration over exhaustive coverage with fakes.
-- **Frontend**: the bare minimum. The server function's wire-type boundary and UI logic are broadly covered by the behavior of Conform / Zod and `useActionState` / `useOptimistic`.
+- **Frontend**: the bare minimum. E2E covers the pattern promises; the server function's wire-type boundary and UI logic are broadly covered by the behavior of Conform / Zod and `useActionState` / `useOptimistic`.
 
 ## Writing tests
 

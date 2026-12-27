@@ -18,6 +18,7 @@ export default defineConfig({
       "**/.stryker-tmp/**",
       "**/*.integration.test.ts",
       "spec/**",
+      "apps/web/e2e/**",
     ],
   },
 });

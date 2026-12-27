@@ -49,7 +49,7 @@ For `pnpm dev:node` the vite dev server does not load `.env` files into `process
 | Variable                  | Required | Default                  | Purpose                                                                                              |
 | ------------------------- | -------- | ------------------------ | ---------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`            | yes      | `file:./data/app.db`     | libSQL URL. `file:` opens an embedded SQLite file; `:memory:` is ephemeral; `libsql://` is remote.   |
-| `APP_URL`                 | yes      | `http://localhost:3000`  | Public origin used to build absolute URLs (canonical / OG image / OAuth callbacks).                  |
+| `APP_URL`                 | yes      | `http://localhost:3000`  | Public origin. Builds absolute URLs (canonical / OG image / OAuth callbacks), and the CSRF check on server functions accepts it as an origin. |
 | `PORT`                    | no       | `3000`                   | HTTP listener port.                                                                                  |
 | `HOSTNAME`                | no       | `0.0.0.0`                | HTTP listener bind address.                                                                          |
 | `DATABASE_AUTH_TOKEN`     | no       | (unset)                  | Bearer token for remote libSQL / Turso. Leave unset for local files.                                 |

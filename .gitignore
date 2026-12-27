@@ -16,6 +16,10 @@ worker-configuration.d.ts
 wrangler.staging.toml
 wrangler.production.toml
 
+# Playwright
+test-results/
+playwright-report/
+
 # Node runtime
 data/
 .env
