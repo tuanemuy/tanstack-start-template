@@ -15,6 +15,7 @@ export default defineConfig({
       "**/node_modules/**",
       "**/dist/**",
       "**/.direnv/**",
+      "**/.stryker-tmp/**",
       "**/*.integration.test.ts",
       "spec/**",
       "apps/web/e2e/**",

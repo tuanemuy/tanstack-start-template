@@ -30,6 +30,9 @@ data/
 .envrc
 .direnv
 
+# Stryker
+.stryker-tmp/
+
 *.db
 *.db-shm
 *.db-wal

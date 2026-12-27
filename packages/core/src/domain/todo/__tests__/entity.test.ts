@@ -227,6 +227,11 @@ describe("Todo.reconstruct", () => {
     expect(todo.version).toBe(3);
   });
 
+  it("rebuilds a completed todo from its persistence row", () => {
+    const row = { ...validRow(), status: "completed" };
+    expect(Todo.reconstruct(row)).toEqual(row);
+  });
+
   // Rehydration must not surface as `BusinessRuleError`: a stored row that
   // violates an invariant is a data-integrity issue, not a user-input
   // failure. Adapters depend on this distinction to translate cleanly into
