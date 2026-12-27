@@ -6,6 +6,10 @@ import rsc from "@vitejs/plugin-rsc";
 import { defineConfig } from "vite";
 import { serverFnDiscovery } from "./vite/serverFnDiscovery.ts";
 
+// A deploy names the stage's config here: `wrangler deploy` ships the
+// config this build emits, not one passed with `--config`.
+const { WRANGLER_CONFIG = "./wrangler.do.toml" } = process.env;
+
 // Durable-Object runtime variant of vite.config.cloudflare.ts — same
 // plugin stack, pointed at wrangler.do.toml / server.cloudflare-do.ts.
 export default defineConfig({
@@ -15,7 +19,7 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     cloudflare({
-      configPath: "./wrangler.do.toml",
+      configPath: WRANGLER_CONFIG,
       // Declare `rsc` as a child of the workerd-backed `ssr` env so the
       // RSC plugin's module runner is initialised inside the worker.
       viteEnvironment: { name: "ssr", childEnvironments: ["rsc"] },

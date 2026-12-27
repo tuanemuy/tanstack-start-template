@@ -21,7 +21,7 @@
     "start:node": "tsx --env-file-if-exists=.env scripts/listen.node.ts",
     "start:node:prod": "node --env-file-if-exists=.env scripts/listen.node.mjs",
     "start:cf": "wrangler dev",
-    "start:do": "wrangler dev --config wrangler.do.toml",
+    "start:do": "wrangler dev",
     "start:gcp": "node scripts/listen.gcp.mjs",
     "preview": "vite preview --config vite.config.cloudflare.ts",
     "test:e2e": "pnpm db:generate:cf && pnpm build:cf && rm -rf .wrangler/e2e && CI=1 pnpm db:migrate:cf --persist-to .wrangler/e2e && playwright test",
