@@ -101,7 +101,11 @@ export class AppStack extends Stack {
       bundling: {
         externalModules: ["@aws-sdk/*"],
         target: "node22",
-        format: OutputFormat.ESM,
+        // `ws`, a dependency of the web client, calls `require("events")`,
+        // which fails at load time in esbuild's ESM output.
+        format: OutputFormat.CJS,
+        // The default entry loads a native module that a bundle cannot carry.
+        esbuildArgs: { "--alias": "@libsql/client=@libsql/client/web" },
         minify: true,
         sourceMap: true,
         // Worker entries live under `apps/web/app/worker/aws/` and import via `@/...`

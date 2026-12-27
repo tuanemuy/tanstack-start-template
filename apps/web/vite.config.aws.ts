@@ -2,7 +2,7 @@
 // the bundle exposes the API Gateway / Function URL handler.
 //
 // Unlike `vite.config.node.ts` (which expects `node_modules/` to be
-// available next to the bundle), this config forces SSR `noExternal: true`
+// available next to the bundle), this config forces `noExternal: true`
 // so the emitted `dist/server/server.aws.js` is self-contained and can be
 // uploaded to Lambda via `Code.fromAsset("dist/server")` without any
 // runtime dependency on `node_modules/`.
@@ -23,7 +23,7 @@ import { defineConfig } from "vite";
 import { serverFnDiscovery } from "./vite/serverFnDiscovery.ts";
 
 // Packages provided by the Lambda runtime; never bundle them. Vite's
-// `ssr.external` accepts only string identifiers (Vite v8 typing), so
+// `resolve.external` accepts only string identifiers (Vite v8 typing), so
 // the canonical list is here. `rollupOptions.external` mirrors it as a
 // regex so any subpath import (`@aws-sdk/client-sqs/dist-cjs/...`) is
 // also externalised — both passes are needed.
@@ -37,11 +37,11 @@ const lambdaRuntimeProvidedSubpaths = [/^@aws-sdk\//];
 export default defineConfig({
   resolve: {
     tsconfigPaths: true,
-  },
-  ssr: {
-    // Force every npm dep into the server bundle so Lambda doesn't need
-    // a `node_modules/` folder at runtime. Exceptions: AWS SDK packages
-    // that Lambda already provides.
+    // The default entry loads a native module that a bundle cannot carry.
+    alias: [{ find: /^@libsql\/client$/, replacement: "@libsql/client/web" }],
+    // Force every npm dep into the server bundles (SSR and RSC) so Lambda
+    // doesn't need a `node_modules/` folder at runtime. Exceptions: AWS SDK
+    // packages that Lambda already provides.
     noExternal: true,
     external: lambdaRuntimePackages,
   },

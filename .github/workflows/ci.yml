@@ -94,6 +94,23 @@ jobs:
       - name: Build
         run: pnpm build:${{ matrix.runtime }}
 
+      - name: Load the Lambda artifacts outside the repository
+        if: matrix.runtime == 'aws'
+        env:
+          ARTIFACTS: ${{ runner.temp }}/cdk.out
+          TURSO_URL_PRODUCTION: libsql://example.turso.io
+          TURSO_AUTH_TOKEN_SECRET_ARN_PRODUCTION: arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf
+          APP_URL_PRODUCTION: https://example.com
+        run: |
+          pnpm --filter @repo/infra-aws exec cdk synth --quiet --output "$ARTIFACTS"
+          # Stand-in for the AWS SDK that the Lambda runtime provides.
+          mkdir "$ARTIFACTS/node_modules"
+          ln -s "$PWD/packages/core/node_modules/@aws-sdk" "$ARTIFACTS/node_modules/@aws-sdk"
+          app=$(dirname "$ARTIFACTS"/asset.*/server.aws.js)
+          for file in "$app"/{server.aws.js,{,rsc/}assets/*.js} "$ARTIFACTS"/asset.*/index.*js; do
+            node "$file"
+          done
+
   changes:
     name: Detect E2E-relevant changes
     runs-on: ubuntu-latest
