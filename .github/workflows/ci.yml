@@ -94,7 +94,7 @@ jobs:
       - name: Build
         run: pnpm build:${{ matrix.runtime }}
 
-      - name: Load the Lambda artifacts outside the repository
+      - name: Check the Lambda stack and load its artifacts outside the repository
         if: matrix.runtime == 'aws'
         # Unlike the default shell, `bash` fails a pipeline whose first command fails.
         shell: bash
@@ -105,6 +105,9 @@ jobs:
           APP_URL_PRODUCTION: https://example.com
         run: |
           pnpm --filter @repo/infra-aws exec cdk synth --quiet --output "$ARTIFACTS"
+          # `Template` throws on a dependency cycle, which CloudFormation rejects.
+          pnpm --filter @repo/infra-aws exec node -e \
+            'require("aws-cdk-lib/assertions").Template.fromJSON(require(process.argv[1]))' "$ARTIFACTS"/*.template.json
           # Stand-in for the AWS SDK that the Lambda runtime provides.
           mkdir "$ARTIFACTS/node_modules"
           ln -s "$PWD/packages/core/node_modules/@aws-sdk" "$ARTIFACTS/node_modules/@aws-sdk"

@@ -63,7 +63,7 @@ Trigger model: the request-path Lambda kicks `relay` via async `Invoke` right af
 
 Both pipelines replace `@libsql/client` with `@libsql/client/web` (`resolve.alias` in `apps/web/vite.config.aws.ts`, `--alias` in `infra/aws/lib/appStack.ts`). The default entry loads a platform-specific native module for local databases, which the artifacts do not carry. The web entry accepts remote URLs only, so `DATABASE_URL` cannot be a `file:` URL on Lambda.
 
-CI synthesises the stack and loads each function's `Handler` outside the repository, with the Node.js features that Lambda turns off disabled. A dependency missing from an artifact, or a `Handler` that Lambda cannot resolve, fails the build job.
+CI synthesises the stack and loads each function's `Handler` outside the repository, with the Node.js features that Lambda turns off disabled. A dependency missing from an artifact, a `Handler` that Lambda cannot resolve, or a dependency cycle in the template fails the build job.
 
 ## Environment variables
 
