@@ -1,5 +1,5 @@
 import {
-  ApplicationError,
+  isApplicationError,
   SystemError,
   SystemErrorCode,
 } from "@repo/core/application/errors";
@@ -19,7 +19,7 @@ export async function mapDoError<T>(
   try {
     return await fn();
   } catch (error) {
-    if (error instanceof ApplicationError) throw error;
+    if (isApplicationError(error)) throw error;
     throw new SystemError(SystemErrorCode.DatabaseError, message, error);
   }
 }
