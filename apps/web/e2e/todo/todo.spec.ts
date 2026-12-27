@@ -69,6 +69,26 @@ test("a failed add is removed and reported even if a later add succeeds", async 
   await expect(page.getByLabel("タイトル")).toHaveValue("typed while pending");
 });
 
+test("a failed title returns to the input after the adds submitted meanwhile", async ({
+  page,
+}) => {
+  const failed = uniqueTitle();
+  await page.goto("/todo");
+  const { held: first } = await holdMutation(page);
+  await submitNewTodo(page, failed);
+  await submitNewTodo(page, uniqueTitle());
+  await first;
+
+  const { held: second } = await holdMutation(page);
+  await (await first).abort();
+  await second;
+  await submitNewTodo(page, uniqueTitle());
+
+  await (await second).continue();
+  await expect(page.getByText(ERROR_MESSAGE)).toBeVisible();
+  await expect(page.getByLabel("タイトル")).toHaveValue(failed);
+});
+
 test("a todo submitted before hydration is added", async ({ page }) => {
   const title = uniqueTitle();
   let hydrate = () => {};

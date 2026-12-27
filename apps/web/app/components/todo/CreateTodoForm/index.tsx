@@ -19,6 +19,8 @@ import { useReconcile } from "@/presentation/reconcile";
 import { TODO_TITLE_MAX_LENGTH } from "../schema";
 import { createTodoFn } from "./action";
 
+type Failure = { title: string; error: SerializedError };
+
 type Props = {
   // Dispatched into the parent's optimistic list so the new row shows before
   // the server confirms; reverts automatically if the create fails.
@@ -39,30 +41,34 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
   const failedIds = useRef(new Map<string, string>());
 
   const create = async (
-    previous: SerializedError | null,
+    previous: Failure | null,
     todo: { id: string; title: string },
-  ): Promise<SerializedError | null> => {
-    // `error` is what was on screen at submit. An earlier submit that was still
-    // queued then may have failed since; success must not hide that failure.
-    const unseenError = previous === error ? null : previous;
+  ): Promise<Failure | null> => {
+    // `failure` is what was on screen at submit. An earlier submit that was
+    // still queued then may have failed since; success must not hide that.
+    let unseenFailure = previous === failure ? null : previous;
     try {
       await createTodo({ data: todo });
       await reconcile();
     } catch (e) {
-      const failure = extractSerializedError(e);
+      const error = extractSerializedError(e);
+      unseenFailure = { title: todo.title, error };
       // On `TODO_ID_CONFLICT` the id belongs to a different todo; resending it
       // can never succeed.
-      if (failure.kind !== "conflict" || failure.code !== "TODO_ID_CONFLICT") {
+      if (error.kind !== "conflict" || error.code !== "TODO_ID_CONFLICT") {
         failedIds.current.set(todo.title, todo.id);
       }
-      startTransition(() => {
-        setTitle((current) => (current === "" ? todo.title : current));
-      });
-      return failure;
     }
-    return unseenError;
+    if (unseenFailure !== null) {
+      // Later submits repeat this: they emptied the input again.
+      const failedTitle = unseenFailure.title;
+      startTransition(() => {
+        setTitle((current) => (current === "" ? failedTitle : current));
+      });
+    }
+    return unseenFailure;
   };
-  const [error, dispatch, isPending] = useActionState(create, null);
+  const [failure, dispatch, isPending] = useActionState(create, null);
 
   // The optimistic row is added here, not in `create`, which waits for the
   // earlier submits to settle.
@@ -84,6 +90,7 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
     dispatch({ id, title: submitted });
   };
 
+  const error = failure?.error ?? null;
   const titleFieldErrors =
     error?.kind === "validation" ? error.fieldErrors?.title : undefined;
   const titleErrorMessage =

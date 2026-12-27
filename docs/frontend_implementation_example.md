@@ -563,7 +563,7 @@ The schema checks only that `id` is a non-empty string. Its format belongs to th
 
 ### Form submission uses `useActionState`
 
-`<form action={formAction}>` + `useActionState` is the canonical React 19 approach. Make `SerializedError | null` the state, and for a `validation` error, output `fieldErrors` as-is on a per-field basis.
+`<form action={formAction}>` + `useActionState` is the canonical React 19 approach. Keep the `SerializedError` in the state (here with the title it belongs to, so the input can be restored), and for a `validation` error, output `fieldErrors` as-is on a per-field basis.
 
 ```tsx
 // apps/web/app/components/todo/CreateTodoForm/index.tsx
@@ -582,6 +582,7 @@ import {
 import { createTodoFn } from "./action";
 import { TODO_TITLE_MAX_LENGTH } from "../schema";
 
+type Failure = { title: string; error: SerializedError };
 type Props = { onOptimisticAdd: (todo: TodoView) => void };
 
 export function CreateTodoForm({ onOptimisticAdd }: Props) {
@@ -591,23 +592,29 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
   const failedIds = useRef(new Map<string, string>());
 
   const create = async (
-    previous: SerializedError | null,
+    previous: Failure | null,
     todo: { id: string; title: string },
-  ): Promise<SerializedError | null> => {
-    const unseenError = previous === error ? null : previous;
+  ): Promise<Failure | null> => {
+    let unseenFailure = previous === failure ? null : previous;
     try {
       await createTodo({ data: todo });
       await reconcile();
     } catch (e) {
-      failedIds.current.set(todo.title, todo.id);
-      startTransition(() => {
-        setTitle((current) => (current === "" ? todo.title : current));
-      });
-      return extractSerializedError(e);
+      const error = extractSerializedError(e);
+      unseenFailure = { title: todo.title, error };
+      if (error.kind !== "conflict" || error.code !== "TODO_ID_CONFLICT") {
+        failedIds.current.set(todo.title, todo.id);
+      }
     }
-    return unseenError;
+    if (unseenFailure !== null) {
+      const failedTitle = unseenFailure.title;
+      startTransition(() => {
+        setTitle((current) => (current === "" ? failedTitle : current));
+      });
+    }
+    return unseenFailure;
   };
-  const [error, dispatch, isPending] = useActionState(create, null);
+  const [failure, dispatch, isPending] = useActionState(create, null);
 
   const formAction = (formData: FormData) => {
     const submitted = String(formData.get("title") ?? "").trim();
@@ -625,6 +632,7 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
     dispatch({ id, title: submitted });
   };
 
+  const error = failure?.error ?? null;
   const titleFieldErrors =
     error?.kind === "validation" ? error.fieldErrors?.title : undefined;
   const summary =
@@ -664,7 +672,7 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
 - `formAction` reads the title from `formData`, not from the state. React replays a submit made before hydration, and the state never saw what was typed then. For the same reason the button is not disabled while the title is empty: the server-rendered button would block that submit.
 - The input stays controlled. React resets an uncontrolled form when the action settles, which would erase what was typed in the meantime.
 
-The client mints the id (`newId()`, `apps/web/app/presentation/newId.ts` — the same generator the DI containers wire) and **keeps it across a failed attempt**. A failure the client observes may be a success server-side with only the response lost, so resubmitting the same title resends the same id and `createTodo` answers it as a replay instead of adding a second todo. Minting a fresh id per submit would make the server's idempotency unreachable. The ids of failed attempts are kept per title, so adding another todo in between doesn't lose them; an id is dropped once it is resent, and on `TODO_ID_CONFLICT` (that id can never succeed). Only failed attempts are recorded: adding the same title twice on purpose creates two todos. In the real form the optimistic row carries this same id, so the row keeps its `key` when `reconcile()` brings the server's record and is not remounted.
+The client mints the id (`newId()`, `apps/web/app/presentation/newId.ts` — the same generator the DI containers wire) and **keeps it across a failed attempt**. A failure the client observes may be a success server-side with only the response lost, so resubmitting the same title resends the same id and `createTodo` answers it as a replay instead of adding a second todo. Minting a fresh id per submit would make the server's idempotency unreachable. The ids of failed attempts are kept per title, so adding another todo in between doesn't lose them; an id is dropped once it is resent, and on `TODO_ID_CONFLICT` (that id can never succeed). Only failed attempts are recorded: adding the same title twice on purpose creates two todos. The optimistic row carries this same id, so the row keeps its `key` when `reconcile()` brings the server's record and is not remounted.
 
 ### Inline actions use `useActionState` + `useOptimistic`
 
@@ -776,16 +784,13 @@ const onDelete = (id: string, index: number) => {
 
 ### Failures such as Conflict
 
-Failures such as `ConflictError` also ride the envelope and propagate to the client. On the UI side, `extractSerializedError(e)` in the action / transition `catch` and switch on `error.kind`:
+Failures such as `ConflictError` also ride the envelope and propagate to the client. On the UI side, return `extractSerializedError(e)` from the action's `catch`, and switch on `error.kind` where the message is rendered:
 
 ```tsx
-try {
-  await changeStatus({ data: { id, status } });
-} catch (e) {
-  const error = extractSerializedError(e);
-  if (error.kind === "notFound") setMessage("This Todo has already been deleted");
-  else if (error.kind === "conflict") setMessage("Conflicted with another operation. Please try again");
-  else setMessage(displayError(error));
+function todoErrorMessage(error: SerializedError): string {
+  if (error.kind === "notFound") return "This Todo has already been deleted";
+  if (error.kind === "conflict") return "Conflicted with another operation. Please try again";
+  return displayError(error);
 }
 ```
 
@@ -919,14 +924,16 @@ An exception thrown by `createServerFn`'s `handler` reaches the client, but if i
 The side that raw-`await`s in a client action / transition / loader, etc. branches by kind with `extractSerializedError`:
 
 ```tsx
+import { startTransition } from "react";
 import { extractSerializedError } from "@/presentation/errorResponse";
 
 try {
   await deleteTodo({ data: { id } });
 } catch (e) {
   const { kind, message } = extractSerializedError(e);
-  if (kind === "notFound") setErrorMessage("This Todo has already been deleted");
-  else setErrorMessage(message);
+  startTransition(() => {
+    setErrorMessage(kind === "notFound" ? "This Todo has already been deleted" : message);
+  });
 }
 ```
 

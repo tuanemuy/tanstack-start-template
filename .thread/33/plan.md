@@ -19,7 +19,7 @@
 | R9 | エラーを `useActionState` の戻り値で持つ。`await` の後に残る更新を `startTransition` で包む（`TodoBoard` の `setError` を含む） | AC8 |
 | R10 | 送信と同時に入力欄が空になる。通信中に打った文字は消えない | AC1, AC4 |
 | R11 | 再送用の id をタイトルごとに持つ | AC6 |
-| R12 | hydration の前に送信された分も後から保存される。`onSubmit` は呼ばれないので、入力欄は保存まで空にならない | AC7 |
+| R12 | hydration の前に送信された分も後から保存される | AC7 |
 | R13 | 削除の後、次の項目か見出しにフォーカスが移る。別々の項目の削除は並行する | AC3, AC4 |
 | R14 | 二重に実行されると困る操作では、通信中に送信ボタンを `disabled` にする（`components/todo` に当たる操作は無いので、文書に書く） | AC9 |
 | R15 | `docs/frontend_implementation_example.md` と `AGENTS.md` の Frontend の節に方針を書き、例のコードも直す | AC9 |
@@ -61,8 +61,8 @@ React Compiler（#31）、Issue の「やらないこと」。
 
 ## 根拠
 
-- 自動テスト: `apps/web/e2e/todo/todo.spec.ts` の 11 件。次の変異はどれも 1 件以上を赤くした。
-  - 追加: optimistic の更新を action の中へ移す、送信時に空にしない、タイトルを戻さない・上書きする、エラーを消す・消さない、id を残さない・通信中も残す、空のときと通信中に `disabled` にする
+- 自動テスト: `apps/web/e2e/todo/todo.spec.ts` の 12 件。次の変異はどれも 1 件以上を赤くした。
+  - 追加: optimistic の更新を action の中へ移す、送信時に空にしない、タイトルを戻さない・上書きする・失敗したときにだけ戻す、エラーを消す・消さない、id を残さない・通信中も残す、空のときと通信中に `disabled` にする
   - 項目: 通信中に `disabled` にする、optimistic の更新を action の中へ移す、エラーを消す、キャンセルで消さない、フォーカスを戻さない、編集の初期値・変更の判定にサーバーのタイトルを使う
   - 一覧: エラーを消す、フォーカスを移さない、次の行を飛ばす
 - `browser`: build した Cloudflare 版を、mutation に 1 秒の遅延を入れて 1280px と 375px で操作した。AC1〜AC4 のほか、次を確かめた。

@@ -22,7 +22,7 @@ React は、重なった非同期の transition をまとめて commit する。
 
 ### Decision
 
-成功したとき、操作した時点で表示していたエラーだけを消す。`useActionState` は `dispatch` した時点の action を実行するので、action の中の `error` は操作した時点の表示にあたる。
+成功したとき、操作した時点で表示していたエラーだけを消す。`useActionState` は `dispatch` した時点の action を実行するので、action の中の `error`（追加では `failure`）は操作した時点の表示にあたる。
 
 ### Consequences
 
@@ -41,3 +41,17 @@ Issue は、削除を `useTransition` のままにすると決めている。同
 ### Consequences
 
 競合すると、削除は失敗して行が戻り、エラーが出る。もう一度削除できる。
+
+## ADR-004: 失敗したタイトルを、後に続く追加でも戻す
+
+### Context
+
+変える前の案は、失敗した追加の `catch` の中でだけ、入力欄が空ならタイトルを戻していた。戻す更新は、列のすべての追加が終わるまで commit されない。待つ間に次の追加を入力して送信すると、React は「戻す・入力・空にする」の順に適用し直すので、入力欄は空で終わる。
+
+### Decision
+
+失敗したタイトルをエラーと一緒に `useActionState` の state に持ち、まだ見せていない失敗があれば、後に続く追加もタイトルを戻す更新を積む。
+
+### Consequences
+
+`CreateTodoForm` の state は、エラーとタイトルの組になる。
