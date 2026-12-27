@@ -58,6 +58,6 @@
 - 文書の API（試作のルート。React 19.3.1、TanStack Router 1.172.1、`node` と `cf` の build）:
   - `use(browser())`: サーバーの HTML は fallback で、ブラウザで中身に替わる。`<Suspense>` を近くに置かないと、外側の境界の中身がまとめて HTML から消える。
   - Context: Server Component で描画した値が、サーバーの HTML とブラウザの両方で読める。
-  - `addTransitionType`: 画面内の更新では type とクラスが付く。`<Link>`・`navigate`・ブラウザの戻ると進むでは `<ViewTransition>` 自体が動かない。router の `viewTransition` の `types` は、そのすべてで効く。
+  - `addTransitionType`: 画面内の更新では type とクラスが付く。`<Link>`・`navigate`・ブラウザの戻ると進むでは `<ViewTransition>` 自体が動かない。`createRouter` の `defaultViewTransition` の `types` は、そのすべてで効く。
   - `useOptimistic`: optimistic の更新では view transition が始まらない。
 - `browser`: build した Cloudflare 版の `/todo` を、mutation に 0.8 秒の遅延を入れて 1280px と 375px で操作した。続けた追加・切り替え・名前変更・失敗した追加の再送・削除・再読み込みの結果は、どれも変更前の期待（`.thread/33/plan.md` の AC1〜AC4）と一致する。

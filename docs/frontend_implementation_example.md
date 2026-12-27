@@ -1024,7 +1024,7 @@ const goTo = (next: number) => {
 ```
 
 - An optimistic update is urgent, so `<ViewTransition>` doesn't animate it.
-- `<ViewTransition>` doesn't animate a route navigation either: TanStack Router keeps its state in an external store, whose updates React always treats as urgent. Use the router's [`viewTransition`](https://tanstack.com/router/latest/docs/framework/react/api/router/NavigateOptionsType#viewtransition) option there, and name the direction in its `types`.
+- `<ViewTransition>` doesn't animate a route navigation either: TanStack Router keeps its state in an external store, whose updates React always treats as urgent. To animate navigations, including the browser's back and forward, set [`defaultViewTransition`](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultviewtransition-property) in `router.tsx` and return the direction from its `types` function.
 
 ## Not adopted: deferred hydration and `ssr.streaming`
 
