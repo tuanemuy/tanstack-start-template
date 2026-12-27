@@ -8,9 +8,10 @@
 // `@google-cloud/*` ships gRPC native modules that don't bundle
 // reliably; we explicitly externalise them and the Dockerfile installs
 // them via `pnpm install --prod` in the runtime stage.
+import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
-import viteReact from "@vitejs/plugin-react";
+import viteReact, { reactCompilerPreset } from "@vitejs/plugin-react";
 import rsc from "@vitejs/plugin-rsc";
 import { defineConfig } from "vite";
 import { serverFnDiscovery } from "./vite/serverFnDiscovery.ts";
@@ -56,6 +57,7 @@ export default defineConfig({
     rsc(),
     serverFnDiscovery({ srcDirectory: "app" }),
     viteReact(),
+    babel({ presets: [reactCompilerPreset()] }),
   ],
   server: {
     port: 3000,

@@ -21,6 +21,14 @@ import { createTodoFn } from "./action";
 
 type Failure = { title: string; error: SerializedError };
 
+type Submission = {
+  id: string;
+  title: string;
+  // The failure on screen at submit. It is passed in because React Compiler
+  // skips the component when `create` reads `failure` from its closure.
+  shownFailure: Failure | null;
+};
+
 type Props = {
   // Dispatched into the parent's optimistic list so the new row shows before
   // the server confirms; reverts automatically if the create fails.
@@ -42,11 +50,11 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
 
   const create = async (
     previous: Failure | null,
-    todo: { id: string; title: string },
+    { shownFailure, ...todo }: Submission,
   ): Promise<Failure | null> => {
-    // `failure` is what was on screen at submit. An earlier submit that was
-    // still queued then may have failed since; success must not hide that.
-    let unseenFailure = previous === failure ? null : previous;
+    // An earlier submit that was still queued at this submit may have failed
+    // since; success must not hide that.
+    let unseenFailure = previous === shownFailure ? null : previous;
     try {
       await createTodo({ data: todo });
       await reconcile();
@@ -87,7 +95,7 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
       createdAt: now,
       updatedAt: now,
     });
-    dispatch({ id, title: submitted });
+    dispatch({ id, title: submitted, shownFailure: failure });
   };
 
   const error = failure?.error ?? null;
