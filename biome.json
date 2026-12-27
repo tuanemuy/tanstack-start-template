@@ -30,7 +30,6 @@
       "apps/**",
       "packages/**",
       "infra/**",
-      "!**/components/ui/**",
       "!**/styles/**",
       "!**/templates/**"
     ],
