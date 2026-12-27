@@ -21,10 +21,13 @@ export async function openWithTodo(page: Page, title: string): Promise<void> {
   await expectFormSettled(page);
 }
 
-/** The form is busy until the last create's reconcile settles. */
+/**
+ * The form empties and turns busy in one commit, and is busy until the last
+ * create's reconcile settles.
+ */
 export async function expectFormSettled(page: Page): Promise<void> {
-  await expect(page.locator("form")).toHaveAttribute("aria-busy", "false");
   await expect(page.getByLabel("タイトル")).toHaveValue("");
+  await expect(page.locator("form")).toHaveAttribute("aria-busy", "false");
 }
 
 /**

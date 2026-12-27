@@ -36,7 +36,11 @@ test("todos added in a row all show before the response and are saved", async ({
           rows.filter((li) => titles.some((t) => li.textContent?.includes(t)))
             .length,
         );
-      }).observe(document.body, { childList: true, subtree: true });
+      }).observe(document.body, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+      });
       return counts;
     },
     [title, twice],
@@ -60,9 +64,11 @@ test("a failed add is removed and reported even if a later add succeeds", async 
 
   await submitNewTodo(page, failed);
   await submitNewTodo(page, added);
+  // Once the request is out, React has hydrated and sees what is typed.
+  const request = await held;
   await page.getByLabel("タイトル").fill("typed while pending");
 
-  await (await held).abort();
+  await request.abort();
   await expect(todoRow(page, failed)).toHaveCount(0);
   await expect(page.getByText(ERROR_MESSAGE)).toBeVisible();
   await expect(todoRow(page, added)).toBeVisible();
