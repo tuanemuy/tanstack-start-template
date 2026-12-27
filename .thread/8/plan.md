@@ -20,7 +20,7 @@ SSR と RSC の別の module graph で投げられたエラーでも、`isXxx` �
 | AC | 内容 | 観測方法 |
 | --- | --- | --- |
 | AC1 | 別の graph で作ったエラーに、各ガードが自分の種類のときだけ true を返す。素の `Error` と `null` には全ガードが false を返す | 自動テスト（`packages/core/src/application/__tests__/errors.test.ts`） |
-| AC2 | アダプターの `test` が、別の graph の `AppServerError` に true、素の `Error` に false を返す | 自動テスト（`apps/web/app/presentation/__tests__/appServerErrorAdapter.test.ts`） |
+| AC2 | アダプターの `test` が、別の graph の `AppServerError` に true、素の `Error` に false を返す | 自動テスト（`apps/web/app/presentation/__tests__/serverErrorDisplay.test.ts`） |
 | AC3 | アダプターが投げた `ConflictError` を、server function から動くユースケースで `isConflictError` が true と判定する。同じ所の `instanceof` は false で、graph をまたいでいる | コマンド出力。`createTodo` に一時的に、同じ Todo の 2 度目の `insert` と、捕まえたエラーの判定のログを足し、確認後に戻す |
 | AC4 | 別のタブで削除した Todo を切り替えると「このTodoは既に削除されています」が出る。入力欄の `maxlength` を外して 141 文字以上のタイトルに変えると、`fieldErrors.title` の文言が出る | `browser` |
 | AC5 | `AGENTS.md` への追記が 2 文以内で、規約と理由を述べている。`docs/` のエラーの説明がコードと一致している | 差分 |
@@ -28,14 +28,14 @@ SSR と RSC の別の module graph で投げられたエラーでも、`isXxx` �
 | AC7 | 差分に、ファクトリ化とコンテナ構築の変更が無い | 差分 |
 | AC8 | ガードと `test` は `Symbol.for()` のブランドを使い、`name` を見ない | 差分 |
 
-AC3 と AC4 の「別のタブで削除」は、既定の Cloudflare（D1）と、Issue が実測した Node で、開発サーバーと本番ビルドの両方を確かめる。
+AC3 と AC4 は、既定の Cloudflare（D1）と、Issue が実測した Node で、開発サーバーと本番ビルドの両方を確かめる。
 
 ## 画面の文言
 
 文言は変えない。既にある文言が、想定された条件で出るようになる。
 
 - 「このTodoは既に削除されています」: Todo 一覧の利用者（`TodoItem`）
-- 「Too big: expected string to have <=140 characters」: 同上。Zod の既定の文言
+- `fieldErrors.title` の文言: 同上。Zod の既定の文言で、本番ビルドの D1 では「Invalid input」、ほかでは「Too big: expected string to have <=140 characters」（`main` も同じ）
 
 ## 対象の画面幅
 
@@ -52,7 +52,9 @@ AC3 と AC4 の「別のタブで削除」は、既定の Cloudflare（D1）と�
 
 ## 観測の結果
 
-- 変更の前（`main` の開発サーバー、D1 と Node）: 「別のタブで削除」で、応答は `$TSR/Error` と `message` だけになり、画面は「エラーが発生しました」。長すぎるタイトルでも同じ文言（Node）
-- 変更の後: AC4 の「別のタブで削除」は D1 と Node の開発サーバーと本番ビルドで PASS。応答は `$TSR/t/AppServerError` で `kind` と `code` を持つ。長すぎるタイトルは Node の開発サーバーで PASS。1280px と 375px で文言は切れずに読める
-- AC3: D1 と Node の開発サーバーと本番ビルドで `{ name: 'ConflictError', instanceOf: false, guard: true }`
-- 変異: ブランドの判定 4 つを `instanceof` に戻す、`kind` の比較 5 つを反転する、`hasBrand` の `null` の確認と `in` の判定を消す。どれも AC1 か AC2 のテストが落ちる
+`main` の 93dbc9a を取り込んだ版で、D1 と Node の開発サーバーと本番ビルドの 4 環境を確かめた。
+
+- AC3: 4 環境とも `{ name: 'ConflictError', instanceOf: false, guard: true }`
+- AC4: 「別のタブで削除」と長すぎるタイトルは 4 環境とも PASS。応答は `$TSR/t/AppServerError` で `kind` と `code` を持つ。「別のタブで削除」は 1280px と 375px、長すぎるタイトルは 375px で撮った
+- `pnpm test:e2e` の 6 件が通る（Chromium のパスだけ手元で指定）
+- 変異: ブランドの判定 4 つを `instanceof` に戻す、`kind` の比較 5 つを反転する、`hasBrand` の `null` の確認と `in` の判定を消す、`isAppServerError` を常に true にする。どれも AC1 か AC2 のテストが落ちる
