@@ -32,6 +32,7 @@ Run from the repo root — root scripts delegate to `@repo/web` where relevant:
 - `pnpm lint` / `pnpm lint:fix` / `pnpm format` / `pnpm format:check` (Biome, whole repo)
 - `pnpm typecheck` (root `tsc` for the vitest configs + `pnpm -r typecheck` across packages)
 - `pnpm test` / `pnpm test:unit` / `pnpm test:integration` (vitest runs at the root, spanning `apps/web` and `packages/core`)
+- `pnpm test:e2e` (Playwright over the Cloudflare D1 build; not part of `pnpm test`. Rules for adding tests: `docs/test.md`)
 - Web-only scripts not delegated at the root: `pnpm --filter @repo/web <script>` (or run inside `apps/web`)
 
 After changes: `pnpm typecheck && pnpm lint:fix && pnpm format`.
@@ -86,7 +87,7 @@ Each of these is enforced in code and documented in library-level JSDoc at the r
 
 ## Reference runtimes
 
-The template ships five reference runtime wirings — Node.js + libSQL (single process), Cloudflare Workers + D1 + Queues, Cloudflare Workers + Durable Objects + Queues (DO-local outbox relayed from the DO's Alarm), AWS Lambda + Turso + SQS, and GCP Cloud Run + Turso + Pub/Sub — as worked examples of swapping the adapter and entry-point layers while keeping `domain` / `application` / `presentation` intact. **Pick one and delete the others**, or keep multiple if you genuinely need multiple targets; the template does not assume you maintain a multi-runtime deployment.
+The template ships five reference runtime wirings — Node.js + libSQL (single process), Cloudflare Workers + D1 + Queues, Cloudflare Workers + Durable Objects + Queues (DO-local outbox relayed from the DO's Alarm), AWS Lambda + Turso + SQS, and GCP Cloud Run + Turso + Pub/Sub — as worked examples of swapping the adapter and entry-point layers while keeping `domain` / `application` / `presentation` intact. **Pick one and delete the others**, or keep multiple if you genuinely need multiple targets; the template does not assume you maintain a multi-runtime deployment. Remove the runtimes you delete from the matrices in `.github/workflows/ci.yml` as well.
 
 Entry points by runtime:
 

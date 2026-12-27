@@ -32,6 +32,7 @@
     "test:integration": "pnpm test:integration:node && pnpm test:integration:cf",
     "test:integration:cf": "pnpm db:generate:cf && vitest run --config vitest.config.integration.ts",
     "test:integration:node": "pnpm db:generate:node && vitest run --config vitest.config.integration.node.ts",
+    "test:e2e": "pnpm --filter @repo/web test:e2e",
     "db:migrate": "pnpm --filter @repo/web db:migrate",
     "db:migrate:node": "pnpm --filter @repo/web db:migrate:node",
     "db:migrate:cf": "pnpm --filter @repo/web db:migrate:cf",
