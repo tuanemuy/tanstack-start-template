@@ -63,9 +63,9 @@ test("a failed add is removed and reported even if a later add succeeds", async 
   const { held } = await holdMutation(page);
 
   await submitNewTodo(page, failed);
-  await submitNewTodo(page, added);
   // Once the request is out, React has hydrated and sees what is typed.
   const request = await held;
+  await submitNewTodo(page, added);
   await page.getByLabel("タイトル").fill("typed while pending");
 
   await request.abort();
@@ -82,11 +82,11 @@ test("a failed title returns to the input after the adds submitted meanwhile", a
   await page.goto("/todo");
   const { held: first } = await holdMutation(page);
   await submitNewTodo(page, failed);
+  const failing = await first;
   await submitNewTodo(page, uniqueTitle());
-  await first;
 
   const { held: second } = await holdMutation(page);
-  await (await first).abort();
+  await failing.abort();
   await second;
   await submitNewTodo(page, uniqueTitle());
 
@@ -206,8 +206,9 @@ test("deleting moves the focus to the next todo, or to the heading", async ({
   // A page past the end has no todos of other tests, and holding the first add
   // keeps both todos in it.
   await page.goto("/todo?page=10000");
-  await holdMutation(page);
+  const { held } = await holdMutation(page);
   await submitNewTodo(page, last);
+  await held;
   await submitNewTodo(page, first);
 
   await todoRow(page, first).getByRole("button", { name: "削除" }).click();
