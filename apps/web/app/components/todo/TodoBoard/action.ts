@@ -6,7 +6,7 @@ import { deleteTodoSchema } from "../schema";
 
 export const deleteTodoFn = createServerFn({ method: "POST" })
   .middleware([errorResponseMiddleware])
-  .inputValidator(validateInput(deleteTodoSchema))
+  .validator(validateInput(deleteTodoSchema))
   .handler(async ({ data }) => {
     const { container, module } = await loadServerDeps(
       () => import("@repo/core/application/todo/deleteTodo"),

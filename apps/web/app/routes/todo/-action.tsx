@@ -6,7 +6,7 @@ import { validateInput } from "@/presentation/validator";
 
 export const renderTodoList = createServerFn({ method: "GET" })
   .middleware([errorResponseMiddleware])
-  .inputValidator(validateInput(paginationSchema))
+  .validator(validateInput(paginationSchema))
   .handler(async ({ data }) => {
     const { TodoList } = await import("@/components/todo/TodoList");
     // Wrap leaf content only — shared shell (Header/Sidebar) lives in the

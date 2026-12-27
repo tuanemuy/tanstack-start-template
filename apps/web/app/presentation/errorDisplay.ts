@@ -28,7 +28,7 @@ function formatFieldErrors(
   return parts.length > 0 ? parts.join(" / ") : null;
 }
 
-export function renderErrorMessage(error: SerializedError): string {
+export function displayError(error: SerializedError): string {
   switch (error.kind) {
     case "business":
       return error.message;
@@ -54,15 +54,11 @@ export function renderErrorMessage(error: SerializedError): string {
   }
 }
 
-export function displayError(error: unknown): string {
-  return renderErrorMessage(extractSerializedError(error));
-}
-
 export function sanitizeRouteError(error: unknown): string {
   if (import.meta.env.DEV) {
     console.error("Route error:", error);
   } else {
     console.error("Route error");
   }
-  return renderErrorMessage(extractSerializedError(error));
+  return displayError(extractSerializedError(error));
 }
