@@ -118,17 +118,16 @@ export class AppStack extends Stack {
     };
 
     // ---- Worker Lambdas ----------------------------------------------
-    // The relay Lambda is created before its env is fully known because
-    // it self-invokes when it drains a saturated batch. `addEnvironment`
-    // wires `RELAY_FUNCTION_NAME` after construction so the function can
-    // reference its own name.
+    // The relay self-invokes when it drains a saturated batch. It refers to
+    // itself by the literal name: a reference to its own resource is a
+    // circular dependency, which CloudFormation rejects.
+    const relayFunctionName = `${props.stage}-relay`;
     const relayFn = new NodejsFunction(this, "RelayFn", {
       ...sharedLambdaProps,
-      functionName: `${props.stage}-relay`,
+      functionName: relayFunctionName,
       entry: path.join(repoRoot, "apps/web/app/worker/aws/relay.ts"),
-      environment: { ...sharedEnv },
+      environment: { ...sharedEnv, RELAY_FUNCTION_NAME: relayFunctionName },
     });
-    relayFn.addEnvironment("RELAY_FUNCTION_NAME", relayFn.functionName);
 
     const consumerFn = new NodejsFunction(this, "ConsumerFn", {
       ...sharedLambdaProps,
@@ -153,7 +152,7 @@ export class AppStack extends Stack {
 
     // ---- App Lambda --------------------------------------------------
     // The request-path Lambda is built by Vite (`pnpm build:aws`) into
-    // `dist/server/server.aws.js` and bundled via `Code.fromAsset`. The
+    // `dist/server/index.js` and bundled via `Code.fromAsset`. The
     // Vite output is self-contained so no NodejsFunction-style esbuild
     // pass is required.
     const appFn = new LambdaFunction(this, "AppFn", {
@@ -162,7 +161,7 @@ export class AppStack extends Stack {
       memorySize: 1024,
       timeout: Duration.seconds(30),
       functionName: `${props.stage}-app`,
-      handler: "server.aws.handler",
+      handler: "index.handler",
       code: Code.fromAsset(path.join(repoRoot, "apps/web/dist/server")),
       environment: {
         ...sharedEnv,
@@ -251,7 +250,11 @@ export class AppStack extends Stack {
     // Turso auth token from Secrets Manager.
     relayFn.grantInvoke(appFn);
     // Relay self-chains when a batch saturates `maxIterations`.
-    relayFn.grantInvoke(relayFn);
+    LambdaFunction.fromFunctionName(
+      this,
+      "RelaySelf",
+      relayFunctionName,
+    ).grantInvoke(relayFn);
     tursoSecret.grantRead(appFn);
     tursoSecret.grantRead(relayFn);
     tursoSecret.grantRead(consumerFn);

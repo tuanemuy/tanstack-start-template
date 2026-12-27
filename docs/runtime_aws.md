@@ -55,7 +55,7 @@ Trigger model: the request-path Lambda kicks `relay` via async `Invoke` right af
 
 | Lambda       | Bundler           | Output                                                                       |
 | ------------ | ----------------- | ---------------------------------------------------------------------------- |
-| `app`        | Vite (`pnpm build:aws`) | `apps/web/dist/server/server.aws.js` — self-contained (`resolve.noExternal: true`); CDK `Code.fromAsset("apps/web/dist/server")` |
+| `app`        | Vite (`pnpm build:aws`) | `apps/web/dist/server/index.js` — self-contained ESM (`resolve.noExternal: true`, plus a `"type": "module"` `package.json`); CDK `Code.fromAsset("apps/web/dist/server")` |
 | `relay` / `consumer` / `pruner` / `dlq` | CDK `NodejsFunction` (esbuild) | CommonJS `index.js`, bundled by CDK at synth time from `apps/web/app/worker/aws/<role>.ts` |
 | Client assets | Vite (`pnpm build:aws`) | `apps/web/dist/client/assets/*.<hash>.{js,css}` — uploaded to S3 by `BucketDeployment` |
 
@@ -63,7 +63,7 @@ Trigger model: the request-path Lambda kicks `relay` via async `Invoke` right af
 
 Both pipelines replace `@libsql/client` with `@libsql/client/web` (`resolve.alias` in `apps/web/vite.config.aws.ts`, `--alias` in `infra/aws/lib/appStack.ts`). The default entry loads a platform-specific native module for local databases, which the artifacts do not carry. The web entry accepts remote URLs only, so `DATABASE_URL` cannot be a `file:` URL on Lambda.
 
-CI synthesises the stack and imports the `app` and worker artifacts outside the repository, so a dependency missing from an artifact fails the build job.
+CI synthesises the stack and loads each function's `Handler` outside the repository, with the Node.js features that Lambda turns off disabled. A dependency missing from an artifact, or a `Handler` that Lambda cannot resolve, fails the build job.
 
 ## Environment variables
 
@@ -125,7 +125,7 @@ pnpm deploy:aws:production           # cdk deploy AppStack-production
 
 After the first deploy, read `DistributionUrl` from the stack outputs and feed it back as `APP_URL_<STAGE>` on subsequent deploys so the app builds canonical / OG URLs against the real origin and the CSRF check on server functions accepts it as an origin.
 
-The `app` Lambda picks up the freshly-built `apps/web/dist/server/server.aws.js` because every `deploy:aws:*` script runs `pnpm build:aws` first; client assets are deployed via the `BucketDeployment` construct in the same `cdk deploy` invocation.
+The `app` Lambda picks up the freshly-built `apps/web/dist/server/index.js` because every `deploy:aws:*` script runs `pnpm build:aws` first; client assets are deployed via the `BucketDeployment` construct in the same `cdk deploy` invocation.
 
 ## Migrations
 

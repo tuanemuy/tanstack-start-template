@@ -3,9 +3,11 @@
 //
 // Unlike `vite.config.node.ts` (which expects `node_modules/` to be
 // available next to the bundle), this config forces `noExternal: true`
-// so the emitted `dist/server/server.aws.js` is self-contained and can be
+// so the emitted `dist/server/index.js` is self-contained and can be
 // uploaded to Lambda via `Code.fromAsset("dist/server")` without any
-// runtime dependency on `node_modules/`.
+// runtime dependency on `node_modules/`. The `build:aws` script adds a
+// `package.json` with `"type": "module"`: Lambda reads a bare `.js` file as
+// CommonJS.
 //
 // `@aws-sdk/*` is excluded from bundling: the Lambda Node.js 20+ runtime
 // ships AWS SDK v3 in `/var/runtime/node_modules`, so bundling it would
@@ -48,6 +50,17 @@ export default defineConfig({
   build: {
     rollupOptions: {
       external: lambdaRuntimeProvidedSubpaths,
+    },
+  },
+  environments: {
+    ssr: {
+      build: {
+        rollupOptions: {
+          // Lambda splits `Handler` at the first dot, so the module name
+          // cannot contain one.
+          output: { entryFileNames: "index.js" },
+        },
+      },
     },
   },
   plugins: [

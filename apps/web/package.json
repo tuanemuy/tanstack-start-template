@@ -15,7 +15,7 @@
     "build:node": "vite build --config vite.config.node.ts",
     "build:cf": "vite build --config vite.config.cloudflare.ts",
     "build:do": "vite build --config vite.config.do.ts",
-    "build:aws": "vite build --config vite.config.aws.ts",
+    "build:aws": "vite build --config vite.config.aws.ts && echo '{\"type\":\"module\"}' > dist/server/package.json",
     "build:gcp": "vite build --config vite.config.gcp.ts",
     "start": "pnpm start:cf",
     "start:node": "tsx --env-file-if-exists=.env scripts/listen.node.ts",
