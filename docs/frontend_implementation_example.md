@@ -583,6 +583,7 @@ import { createTodoFn } from "./action";
 import { TODO_TITLE_MAX_LENGTH } from "../schema";
 
 type Failure = { title: string; error: SerializedError };
+type Submission = { id: string; title: string; shownFailure: Failure | null };
 type Props = { onOptimisticAdd: (todo: TodoView) => void };
 
 export function CreateTodoForm({ onOptimisticAdd }: Props) {
@@ -593,9 +594,9 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
 
   const create = async (
     previous: Failure | null,
-    todo: { id: string; title: string },
+    { shownFailure, ...todo }: Submission,
   ): Promise<Failure | null> => {
-    let unseenFailure = previous === failure ? null : previous;
+    let unseenFailure = previous === shownFailure ? null : previous;
     try {
       await createTodo({ data: todo });
       await reconcile();
@@ -629,7 +630,7 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
       createdAt: now,
       updatedAt: now,
     });
-    dispatch({ id, title: submitted });
+    dispatch({ id, title: submitted, shownFailure: failure });
   };
 
   const error = failure?.error ?? null;
@@ -776,7 +777,8 @@ const onDelete = (id: string, index: number) => {
         setError((current) => (current === error ? null : current));
       });
     } catch (e) {
-      startTransition(() => setError(extractSerializedError(e)));
+      const failure = extractSerializedError(e);
+      startTransition(() => setError(failure));
     }
   });
 };
@@ -939,6 +941,91 @@ try {
 
 `displayError` / `sanitizeRouteError` dispatch through a `Record<SerializedErrorKind, handler>`-typed table, so adding a new variant to `SerializedError.kind` produces a compile error. The aim is to guarantee exhaustiveness at the type level.
 
+## React 19.3 conventions
+
+### Leave memoization to React Compiler
+
+React Compiler memoizes components and hooks in the browser code; every `vite.config.*.ts` enables it. Don't write `useMemo`, `useCallback`, or `memo` in new code. Use `useMemo` or `useCallback` only where you have to control the memoization yourself, such as for a value in an Effect's dependencies.
+
+A component the Compiler can't handle still works, but is left unmemoized without a build error. React DevTools shows a "Memo ✨" badge on the compiled ones. `babel-plugin-react-compiler` 1.0 skips a component that contains one of these:
+
+- A conditional (`? :`), logical (`&&`, `||`, `??`), or optional chaining (`?.`) expression inside `try`. Compute the value before the `try`.
+- A nested function that uses the `catch` parameter. Assign what it needs to a `const` in the `catch` first, as `TodoBoard` does.
+- A `useActionState` action that writes to a ref and reads the state it returns. Pass that state in the `dispatch` payload, as `CreateTodoForm` does.
+
+Keep `@babel/core` on version 7. Under version 8, the same plugin also skips components that give a prop a default value.
+
+### Render browser-only parts with `use(browser())`
+
+A part that needs a browser API, such as `localStorage`, calls `use(browser())` inside `<Suspense>`. The server sends the fallback, and the browser renders the part. Don't use a mounted flag set in `useEffect`, or `typeof window`.
+
+```tsx
+"use client";
+
+import { Suspense, use, useState } from "react";
+import { browser } from "react-dom";
+
+function Draft() {
+  use(browser());
+  const [draft] = useState(() => localStorage.getItem("draft") ?? "");
+  return <p>{draft}</p>;
+}
+
+export function SavedDraft() {
+  return (
+    <Suspense fallback={<p>Loading...</p>}>
+      <Draft />
+    </Suspense>
+  );
+}
+```
+
+`browser` works only in a client component. The server HTML loses everything inside the closest `<Suspense>`, so put one right around the part.
+
+### Render a Context directly from a server component
+
+A server component can render a Context exported from a `"use client"` module. Don't write a Provider component that only passes its props on.
+
+```tsx
+// viewerContext.ts
+"use client";
+
+import { createContext } from "react";
+
+export const ViewerContext = createContext<{ name: string } | null>(null);
+```
+
+```tsx
+// server component
+<ViewerContext value={await getViewer()}>
+  <ViewerName />
+</ViewerContext>
+```
+
+### Choose an animation by direction with `addTransitionType`
+
+When going forward and back animate differently, name the direction next to the state update and map it to a class in `<ViewTransition>`:
+
+```tsx
+const goTo = (next: number) => {
+  startTransition(() => {
+    addTransitionType(next > page ? "forward" : "back");
+    setPage(next);
+  });
+};
+
+<ViewTransition
+  key={page}
+  enter={{ forward: "from-right", back: "from-left", default: "auto" }}
+  exit={{ forward: "to-left", back: "to-right", default: "auto" }}
+>
+  <Page number={page} />
+</ViewTransition>
+```
+
+- An optimistic update is urgent, so `<ViewTransition>` doesn't animate it.
+- `<ViewTransition>` doesn't animate a route navigation either: TanStack Router keeps its state in an external store, whose updates React always treats as urgent. Use the router's [`viewTransition`](https://tanstack.com/router/latest/docs/framework/react/api/router/NavigateOptionsType#viewtransition) option there, and name the direction in its `types`.
+
 ## Not adopted: deferred hydration and `ssr.streaming`
 
 The template uses neither. Both are experimental and their APIs may change, and none of its screens gains enough to justify maintaining them. Add one in a derived project when a condition below applies.
@@ -967,7 +1054,7 @@ Consider it in these cases:
 
 ## Summary: must-haves for the current `@tanstack/react-start`
 
-- Vite: the three-plugin setup of `tanstackStart({ srcDirectory: "app", rsc: { enabled: true } })` + `rsc()` (`@vitejs/plugin-rsc`) + `viteReact()`
+- Vite: `tanstackStart({ srcDirectory: "app", rsc: { enabled: true } })` + `rsc()` (`@vitejs/plugin-rsc`) + `viteReact()` + `babel({ presets: [reactCompilerPreset()] })` (React Compiler)
 - Server function validation: **`.validator(...)`**
 - CSRF: `apps/web/app/start.ts` rejects cross-site server function requests with a 403. Keep `createCsrfMiddleware` there — defining `start.ts` turns off the one TanStack Start adds by default — and set `APP_URL` to the URL the browser sees
 - RSC high-level APIs: `renderServerComponent` / `createCompositeComponent` / `CompositeComponent`
