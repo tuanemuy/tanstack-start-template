@@ -16,11 +16,13 @@ app の Lambda の成果物と `Handler` を、Lambda の読み込み方に合�
 
 | AC | 内容 | 観測方法 |
 | --- | --- | --- |
-| AC1 | `aws-lambda-ric` 3.2.1 と 4.0.2 の読み込みの処理が、テンプレートの `Handler` で app の成果物を読める。`detect-module` と `require-module` は無効にする | コマンド出力 |
-| AC2 | 同じ条件で、読み込んだ `handler` に API Gateway の event を渡すと、`/todo` が 200 で一覧を返す。TODO の追加・切り替え・削除もできる | コマンド出力・`browser` |
+| AC1 | `aws-lambda-ric` 3.2.1 と 4.0.2 の読み込みの処理が、テンプレートの `Handler` で app の成果物を読める。`detect-module` と `require-module` は無効にする。同じ条件で、成果物のすべての `.js` を読める | コマンド出力 |
+| AC2 | 同じ条件で、読み込んだ `handler` に API Gateway の event を渡すと、`/todo?page=1&limit=20` が 200 で一覧を返す。TODO の追加・切り替え・削除もできる | コマンド出力・`browser` |
 | AC3 | CI の確認が直した設定で通る。`main` の設定・`Handler`・入口の名前・`package.json`・worker の形式のどれを外しても失敗する | コマンド出力（CI） |
-| AC4 | 出力の名前としての `server.aws.js` がリポジトリに残らない（`.thread/` を除く） | コマンド出力 |
-| AC5 | テンプレートに循環参照が無い。`relay` は自分を呼び出せる権限と、自分の名前の環境変数を持つ | コマンド出力（`cfn-lint`） |
+| AC4 | `docs/runtime_aws.md` が、入口の名前と形式・CI の確認を述べる。出力の名前としての `server.aws.js` がリポジトリに残らない（`.thread/` を除く） | 差分・コマンド出力 |
+| AC5 | 5 つの Lambda が、起動時に読む環境変数とシークレットの読み取り権限を持つ。`relay` は自分を呼び出す権限と自分の名前の環境変数を持つ。`main` のテンプレートにある循環参照が無い | コマンド出力（テンプレート・`cfn-lint`） |
+
+R5 で見つかった原因は `relay` の循環参照だけで、この PR で直す。
 
 画面と文言の変更は無い。
 

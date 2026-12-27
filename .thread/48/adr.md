@@ -4,7 +4,7 @@
 
 ### Context
 
-app の成果物は、入口も chunk も ESM の `.js` で出る。Lambda は、`"type": "module"` の `package.json` が無い `.js` を CommonJS として読む。拡張子を `.mjs` にそろえる案は、`@vitejs/plugin-rsc` が `__vite_rsc_assets_manifest.js` の名前を固定しているので成り立たない。
+Issue の方針は入口を `index.mjs` にする案。app の成果物は chunk も ESM の `.js` で出るので、入口だけを直しても chunk が読めない。Lambda は、`"type": "module"` の `package.json` が無い `.js` を CommonJS として読む。すべての拡張子を `.mjs` にそろえる案は、`@vitejs/plugin-rsc` が `__vite_rsc_assets_manifest.js` の名前を固定しているので成り立たない。
 
 ### Decision
 
