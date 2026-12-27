@@ -8,6 +8,7 @@ import type {
 import type { SerializedBusinessError } from "@repo/core/domain/error";
 import {
   type FieldErrors,
+  hasBrand,
   isSerializableError,
   type SerializedErrorBase,
 } from "@repo/core/lib/error";
@@ -114,8 +115,11 @@ export function httpStatusFor(serialized: SerializedError): number {
   return HTTP_STATUS_BY_KIND[serialized.kind];
 }
 
+const APP_SERVER_ERROR = Symbol.for("@repo/web/AppServerError");
+
 export class AppServerError extends Error {
   override readonly name = "AppServerError";
+  readonly [APP_SERVER_ERROR] = true;
 
   constructor(public readonly serialized: SerializedError) {
     super(serialized.message);
@@ -127,10 +131,14 @@ export class AppServerError extends Error {
   }
 }
 
+export function isAppServerError(error: unknown): error is AppServerError {
+  return hasBrand(error, APP_SERVER_ERROR);
+}
+
 // Structural detection for the "adapter bypassed" path: when the Seroval
 // serialization adapter isn't on the boundary the client receives a plain
 // object (or plain Error) whose `serialized` own property survived the
-// roundtrip, but `instanceof AppServerError` is false. UI consumers must go
+// roundtrip, but `isAppServerError` is false. UI consumers must go
 // through `extractSerializedError` so this path stays transparent to them.
 function hasSerializedRemnant(
   value: unknown,
@@ -154,7 +162,7 @@ function asSerializedError(value: unknown): SerializedError | null {
 }
 
 export function extractSerializedError(error: unknown): SerializedError {
-  if (error instanceof AppServerError) {
+  if (isAppServerError(error)) {
     return error.serialized;
   }
   if (hasSerializedRemnant(error)) {

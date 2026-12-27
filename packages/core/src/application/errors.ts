@@ -1,6 +1,12 @@
-import { CodedError, type SerializedErrorBase } from "@repo/core/lib/error";
+import {
+  CodedError,
+  hasBrand,
+  type SerializedErrorBase,
+} from "@repo/core/lib/error";
 
 export type { FieldErrors } from "@repo/core/lib/error";
+
+const APPLICATION_ERROR = Symbol.for("@repo/core/ApplicationError");
 
 export type SerializedNotFoundError = SerializedErrorBase & {
   kind: "notFound";
@@ -26,10 +32,11 @@ export abstract class ApplicationError<
   TCode extends string = string,
 > extends CodedError<TCode> {
   override readonly name: string = "ApplicationError";
+  readonly [APPLICATION_ERROR] = true;
 }
 
 export function isApplicationError(error: unknown): error is ApplicationError {
-  return error instanceof ApplicationError;
+  return hasBrand(error, APPLICATION_ERROR);
 }
 
 export class NotFoundError extends ApplicationError {
@@ -46,7 +53,7 @@ export class NotFoundError extends ApplicationError {
 }
 
 export function isNotFoundError(error: unknown): error is NotFoundError {
-  return error instanceof NotFoundError;
+  return isApplicationError(error) && error.toSerialized().kind === "notFound";
 }
 
 export class ConflictError extends ApplicationError {
@@ -63,7 +70,7 @@ export class ConflictError extends ApplicationError {
 }
 
 export function isConflictError(error: unknown): error is ConflictError {
-  return error instanceof ConflictError;
+  return isApplicationError(error) && error.toSerialized().kind === "conflict";
 }
 
 /**
@@ -94,7 +101,9 @@ export class UnauthorizedError extends ApplicationError {
 export function isUnauthorizedError(
   error: unknown,
 ): error is UnauthorizedError {
-  return error instanceof UnauthorizedError;
+  return (
+    isApplicationError(error) && error.toSerialized().kind === "unauthorized"
+  );
 }
 
 export class ForbiddenError extends ApplicationError {
@@ -111,7 +120,7 @@ export class ForbiddenError extends ApplicationError {
 }
 
 export function isForbiddenError(error: unknown): error is ForbiddenError {
-  return error instanceof ForbiddenError;
+  return isApplicationError(error) && error.toSerialized().kind === "forbidden";
 }
 
 /**
@@ -164,5 +173,5 @@ export class SystemError extends ApplicationError<SystemErrorCode> {
 }
 
 export function isSystemError(error: unknown): error is SystemError {
-  return error instanceof SystemError;
+  return isApplicationError(error) && error.toSerialized().kind === "system";
 }
