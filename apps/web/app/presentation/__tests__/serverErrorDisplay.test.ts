@@ -14,6 +14,7 @@ it("carries an error thrown in another module graph to its message", async () =>
   });
 
   expect(appServerErrorAdapter.test(thrown)).toBe(true);
+  expect(appServerErrorAdapter.test(new Error("x"))).toBe(false);
   const received = appServerErrorAdapter.fromSerializable(
     appServerErrorAdapter.toSerializable(thrown),
   );

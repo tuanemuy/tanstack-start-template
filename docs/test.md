@@ -71,6 +71,7 @@ Fakes for repositories, the UoW, and the Clock are intentionally not kept.
 ## Timeout / flakiness
 
 - The configs currently use Vitest's default timeouts. Unit tests finish in a few hundred milliseconds; if an integration test needs a longer ceiling, set it in the runtime-specific integration config rather than slowing the unit suite.
+- The exception is `vitest.config.integration.ts`, which raises the timeout to 120 s, for property tests with a large run count.
 - No adapter retries. On libSQL, a write that waits on a lock held by another connection blocks the event loop for `busy_timeout` (5 s by default) before it fails with `SQLITE_BUSY`; a test that exercises that path passes a short `busyTimeoutMs` to `createTestContainer`.
 
 ## Commands
@@ -81,6 +82,7 @@ Fakes for repositories, the UoW, and the Clock are intentionally not kept.
 | Unit only | `pnpm test:unit` |
 | Integration only | `pnpm test:integration` |
 | E2E (not part of `pnpm test`) | `pnpm test:e2e` |
+| Mutation (not part of `pnpm test`) | `pnpm test:mutation` |
 | Todo application unit tests | `pnpm exec vitest run packages/core/src/application/todo` |
 | Todo domain unit tests | `pnpm exec vitest run packages/core/src/domain/todo` |
 
@@ -91,3 +93,29 @@ Coverage numbers are not enforced. Rules of thumb:
 - **Domain**: aim for ~100%. Logic is local and easy to fully cover, and a missing test translates directly into a broken invariant.
 - **Application + Adapter (integration)**: per "representative path". Provide at least one for each route, such as OCC success / OCC failure, same-tx placement of the outbox, per-row isolation of relay-worker decode failures, and the race of a concurrent delete. For usecase orchestration coverage, prioritize confirming it "ran on a real DB" via integration over exhaustive coverage with fakes.
 - **Frontend**: the bare minimum. E2E covers the pattern promises; the server function's wire-type boundary and UI logic are broadly covered by the behavior of Conform / Zod and `useActionState` / `useOptimistic`.
+
+## Writing tests
+
+- Write a test from the spec, before reading the implementation. A test fitted to the implementation shares its assumptions and misses the same mistakes.
+- Pin the spec down with example tests first. Once several examples say the same thing, fold them into a property and keep only the examples worth reading as the spec.
+- When a property test fails, add the shrunk input as an example test before fixing the bug.
+
+## Usecase property tests
+
+`packages/core/src/application/todo/__tests__/todo.property.integration.test.ts` runs random sequences of usecases against real D1 and compares the rows and outbox events with a plain `Map` model.
+
+- **Naming**: `**/__tests__/<target>.property.integration.test.ts`. The suite is part of `pnpm test:integration:cf`.
+- **Cleanup**: the global `beforeEach` runs once per test, not once per fast-check run. Delete the rows in `asyncProperty(...).beforeEach(...)`.
+- **Run count**: `FC_NUM_RUNS` sets it. The default is 100, and `.github/workflows/nightly.yml` uses 1000.
+
+```bash
+FC_NUM_RUNS=1000 pnpm test:integration:cf property.integration
+```
+
+## Mutation tests
+
+`pnpm test:mutation` runs Stryker: it breaks `packages/core/src/domain` in small ways (mutants) and reruns the unit tests for each one. A mutant that survives is a change no test notices.
+
+- It runs nightly and on demand (`.github/workflows/nightly.yml`), not on pull requests. The survivors are listed in the job log.
+- The score is not enforced, and 100% is not the goal. Add a test when a survivor breaks the spec; leave the ones that do not change behavior.
+- Changes to string literals are excluded in `stryker.config.json`.

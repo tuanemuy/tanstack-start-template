@@ -22,6 +22,7 @@
     "enabled": true,
     "indentStyle": "space"
   },
+  "plugins": ["./biome/noErrorInstanceof.grit"],
   "assist": { "actions": { "source": { "organizeImports": "on" } } },
   "linter": {
     "enabled": true,

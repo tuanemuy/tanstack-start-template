@@ -26,6 +26,7 @@ Nothing else a decision rested on is protected: another row you only read, a cou
 | Limit                          | Value                           | What to do                                                                                        |
 | ------------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Bound parameters per statement | 100                             | When the count follows the data, split the statement or pass the list as one `json_each(?)` value. The outbox repository does both. |
+| Queries per Worker invocation  | 10,000 by default (Workers Paid), 1,000 (Free) | A `db.batch()` counts as one. The queue consumer spends 2 per event on top of your handler's own, so keep `max_batch_size` × (2 + the handler's queries) within the limit; lower `max_batch_size` if it does not fit. |
 | Size of one database           | 10 GB (Workers Paid), 500 MB (Free) | Keep large files and long bodies in R2 and store their keys in D1. The template has no R2 port.   |
 
 The current values are in [Cloudflare's D1 limits](https://developers.cloudflare.com/d1/platform/limits/).

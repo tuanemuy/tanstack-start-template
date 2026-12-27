@@ -32,7 +32,8 @@ Run from the repo root — root scripts delegate to `@repo/web` where relevant:
 - `pnpm lint` / `pnpm lint:fix` / `pnpm format` / `pnpm format:check` (Biome, whole repo)
 - `pnpm typecheck` (root `tsc` for the vitest configs + `pnpm -r typecheck` across packages)
 - `pnpm test` / `pnpm test:unit` / `pnpm test:integration` (vitest runs at the root, spanning `apps/web` and `packages/core`)
-- `pnpm test:e2e` (Playwright over the Cloudflare D1 build; not part of `pnpm test`. Rules for adding tests: `docs/test.md`)
+- `pnpm test:e2e` (Playwright over the Cloudflare D1 build; not part of `pnpm test`)
+- Read `docs/test.md` before writing or changing a test
 - Web-only scripts not delegated at the root: `pnpm --filter @repo/web <script>` (or run inside `apps/web`)
 
 After changes: `pnpm typecheck && pnpm lint:fix && pnpm format`.
@@ -75,6 +76,7 @@ Each of these is enforced in code and documented in library-level JSDoc at the r
 ## Error handling
 
 - Errors are class hierarchies that each carry their own `kind`-tagged serialized form (`toSerialized()`). The presentation layer serializes structurally — no `instanceof` enumeration of concrete classes.
+- Identify an error with its `isXxx` guard, never `instanceof` (`biome/noErrorInstanceof.grit` enforces it). SSR and RSC are separate module graphs in one process, so the same class exists twice and `instanceof` is false across them.
 - HTTP status mapping is presentation-only, driven by the serialized `kind`. Errors themselves do not carry transport concerns.
 - Avoid broad `try / catch` in ordinary application logic. Use it only at explicit boundaries (server-function serialization, per-row tolerance in workers).
 
