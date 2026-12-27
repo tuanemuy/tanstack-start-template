@@ -55,7 +55,7 @@ Fakes for repositories, the UoW, and the Clock are intentionally not kept.
 
 ## Real DB test (integration) policy
 
-- `pnpm test:integration:cf` runs D1/application/Cloudflare-worker tests against a **Workers isolate + Miniflare D1 binding** via `@cloudflare/vitest-plugin`. `vitest.config.integration.ts` handles the pool configuration, and `packages/core/src/adapters/d1/__tests__/setup.ts` handles applying migrations and the `beforeEach` TRUNCATE.
+- `pnpm test:integration:cf` runs D1/application/Cloudflare-worker tests against a **Workers isolate + Miniflare D1 binding** via `@cloudflare/vitest-plugin`. `vitest.config.integration.ts` handles the pool configuration, and `packages/core/src/adapters/d1/__tests__/setup.ts` handles applying migrations and the `beforeEach` TRUNCATE. The plugin's miniflare needs Node 22.19 or newer, above the `engines` floor the app runs on.
 - `pnpm test:integration:node` runs the libSQL adapter, the Node worker runner, and the AWS / GCP consumer tests through `vitest.config.integration.node.ts`; each test owns an isolated temporary database.
 - `setupTestContainer()` (`packages/core/src/application/__tests__/helpers.ts`) returns a production-equivalent, D1-backed container from `env.DB`. Cross-test state cleanup is handled by the global setup, so the helper is just a factory + getter.
 - File names are `*.integration.test.ts`. The `unit` project in `vitest.config.ts` excludes this pattern.
@@ -66,7 +66,7 @@ Fakes for repositories, the UoW, and the Clock are intentionally not kept.
 - Component tests own the branches and the choice of error message. The optimistic display and the reconcile promises belong to E2E.
 - Replace server functions with `vi.mock` on their `action.ts`; there is no server to answer them. Make one fail with an `AppServerError`, which is what the client receives.
 - Assert on the text on screen, not on state or props.
-- `happy-dom` does no layout. Check anything that needs a real browser in E2E.
+- `happy-dom` does no layout. Don't assert on size, position, or visibility that depends on CSS.
 
 ## E2E policy
 
