@@ -94,8 +94,10 @@ jobs:
       - name: Build
         run: pnpm build:${{ matrix.runtime }}
 
-      - name: Load the Lambda artifacts outside the repository
+      - name: Check the Lambda stack and load its artifacts outside the repository
         if: matrix.runtime == 'aws'
+        # Unlike the default shell, `bash` fails a pipeline whose first command fails.
+        shell: bash
         env:
           ARTIFACTS: ${{ runner.temp }}/cdk.out
           TURSO_URL_PRODUCTION: libsql://example.turso.io
@@ -103,13 +105,21 @@ jobs:
           APP_URL_PRODUCTION: https://example.com
         run: |
           pnpm --filter @repo/infra-aws exec cdk synth --quiet --output "$ARTIFACTS"
+          # `Template` throws on a dependency cycle, which CloudFormation rejects.
+          pnpm --filter @repo/infra-aws exec node -e \
+            'require("aws-cdk-lib/assertions").Template.fromJSON(require(process.argv[1]))' "$ARTIFACTS"/*.template.json
           # Stand-in for the AWS SDK that the Lambda runtime provides.
           mkdir "$ARTIFACTS/node_modules"
           ln -s "$PWD/packages/core/node_modules/@aws-sdk" "$ARTIFACTS/node_modules/@aws-sdk"
-          app=$(dirname "$ARTIFACTS"/asset.*/server.aws.js)
-          for file in "$app"/{server.aws.js,{,rsc/}assets/*.js} "$ARTIFACTS"/asset.*/index.*js; do
-            node "$file"
-          done
+          # Features that the Lambda Node.js 22 runtime turns off.
+          export NODE_OPTIONS="--no-experimental-detect-module --no-experimental-require-module"
+          # Lambda splits `Handler` at the first dot into module and export.
+          jq -er '.Resources[].Properties | select(.Runtime? // "" | startswith("nodejs"))
+            | "asset.\(.Code.S3Key | rtrimstr(".zip")) \(.Handler)"' "$ARTIFACTS"/*.template.json |
+            while read -r asset handler; do
+              node --input-type=module -e "import { ${handler#*.} } from '$ARTIFACTS/$asset/${handler%%.*}.js'"
+              for file in $(find "$ARTIFACTS/$asset" -name '*.js'); do node "$file"; done
+            done
 
   changes:
     name: Detect E2E-relevant changes
