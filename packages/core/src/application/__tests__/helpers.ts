@@ -1,6 +1,6 @@
 // Test harness for application-layer integration tests.
 //
-// Runs inside a Workers isolate via `vitest-pool-workers`; the
+// Runs inside a Workers isolate via `@cloudflare/vitest-plugin`; the
 // `cloudflare:test` `env.DB` binding is a real D1 SQLite database
 // (in-memory under Miniflare). Per-test row cleanup is owned by
 // `packages/core/src/adapters/d1/__tests__/setup.ts` (TRUNCATE in `beforeEach`),

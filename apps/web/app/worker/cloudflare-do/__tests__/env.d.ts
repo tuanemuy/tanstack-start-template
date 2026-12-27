@@ -1,4 +1,4 @@
-/// <reference types="@cloudflare/vitest-pool-workers/types" />
+/// <reference types="@cloudflare/vitest-plugin/types" />
 
 // `TODO_STATE` is provided by `vitest.config.integration.ts` via
 // `miniflare.durableObjects` (backed by the class exported from the
