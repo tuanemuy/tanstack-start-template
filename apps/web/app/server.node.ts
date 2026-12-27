@@ -8,6 +8,10 @@ import {
 } from "@repo/core/adapters/libsql/client";
 import { installContainerStore } from "@repo/core/application/di/containerStore";
 import {
+  readPruneTuning,
+  readRelayTuning,
+} from "@repo/core/application/di/env";
+import {
   createNodeRequestContainer,
   createNodeWorkerContainer,
   readNodeRequestServerConfig,
@@ -81,6 +85,10 @@ export async function boot(): Promise<NodeServerBoot> {
     consumerHandler: async () => {},
     cleanup: async () => {
       client.close();
+    },
+    tuning: {
+      relayOptions: readRelayTuning(env),
+      outboxRetentionMs: readPruneTuning(env).retentionMs,
     },
   });
   runner.start();
