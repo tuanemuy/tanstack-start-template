@@ -48,6 +48,9 @@ name = "tanstack-start-template-do-consumer"
 main = "app/worker/cloudflare-do/consumer.ts"
 compatibility_date = "2026-05-01"
 compatibility_flags = ["nodejs_compat"]
+# `[[migrations]]` is inherited from the top level, but only the app Worker
+# exports the class it creates.
+migrations = []
 
 [env.consumer.vars]
 APP_URL = "http://localhost:8787"
@@ -76,6 +79,7 @@ name = "tanstack-start-template-do-dlq"
 main = "app/worker/cloudflare-do/dlq.ts"
 compatibility_date = "2026-05-01"
 compatibility_flags = ["nodejs_compat"]
+migrations = []
 
 [env.dlq.vars]
 APP_URL = "http://localhost:8787"
