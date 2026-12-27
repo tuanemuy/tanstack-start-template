@@ -464,4 +464,6 @@ Every error class extends the abstract base `CodedError<TCode extends string>` i
 
 `BusinessRuleError<TCode extends string = never>` defaults to `never`. Allowing an unparameterized `BusinessRuleError` would widen `code` to `string` at catch time, so we force the throw side to pass the domain's literal union. `isBusinessRuleError(...)` narrows to `BusinessRuleError<string>`.
 
+Identify an error with its `isXxx` guard, never `instanceof`, which is false across the SSR / RSC module graphs. Give each new class a guard: a subclass of `ApplicationError` checks `isApplicationError(error)` and its `kind` (see `isConflictError`); a class outside that hierarchy declares its own `Symbol.for(...)` brand and checks it with `hasBrand` (see `RehydrationError`).
+
 Each error class declares its own `Serialized*Error` variant in the same file (`SerializedBusinessError` in domain, `SerializedNotFoundError` etc. in application) and returns that variant from `toSerialized()`. The presentation layer's `errorResponse.ts` gathers all variants and assembles the `SerializedError` discriminated union. Adding a new error type does not require touching presentation's `serializeError` (it just calls `toSerialized()` structurally). Only the `SerializedError` union and `SerializedErrorKind` need to be appended in the presentation layer.

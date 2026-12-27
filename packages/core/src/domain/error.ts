@@ -1,4 +1,11 @@
-import { CodedError, type SerializedErrorBase } from "@repo/core/lib/error";
+import {
+  CodedError,
+  hasBrand,
+  type SerializedErrorBase,
+} from "@repo/core/lib/error";
+
+const BUSINESS_RULE_ERROR = Symbol.for("@repo/core/BusinessRuleError");
+const REHYDRATION_ERROR = Symbol.for("@repo/core/RehydrationError");
 
 export type SerializedBusinessError = SerializedErrorBase & {
   kind: "business";
@@ -8,6 +15,7 @@ export class BusinessRuleError<
   TCode extends string = never,
 > extends CodedError<TCode> {
   override readonly name = "BusinessRuleError";
+  readonly [BUSINESS_RULE_ERROR] = true;
 
   override toSerialized(): SerializedBusinessError {
     return {
@@ -22,7 +30,7 @@ export class BusinessRuleError<
 export function isBusinessRuleError(
   error: unknown,
 ): error is BusinessRuleError<string> {
-  return error instanceof BusinessRuleError;
+  return hasBrand(error, BUSINESS_RULE_ERROR);
 }
 
 /**
@@ -46,6 +54,7 @@ export function isBusinessRuleError(
  */
 export class RehydrationError extends Error {
   override readonly name = "RehydrationError";
+  readonly [REHYDRATION_ERROR] = true;
 
   constructor(message: string, cause?: unknown) {
     super(message, cause !== undefined ? { cause } : undefined);
@@ -53,5 +62,5 @@ export class RehydrationError extends Error {
 }
 
 export function isRehydrationError(error: unknown): error is RehydrationError {
-  return error instanceof RehydrationError;
+  return hasBrand(error, REHYDRATION_ERROR);
 }

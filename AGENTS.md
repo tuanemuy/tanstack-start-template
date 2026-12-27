@@ -76,6 +76,7 @@ Each of these is enforced in code and documented in library-level JSDoc at the r
 ## Error handling
 
 - Errors are class hierarchies that each carry their own `kind`-tagged serialized form (`toSerialized()`). The presentation layer serializes structurally — no `instanceof` enumeration of concrete classes.
+- Identify an error with its `isXxx` guard, never `instanceof` (`biome/noErrorInstanceof.grit` enforces it). SSR and RSC are separate module graphs in one process, so the same class exists twice and `instanceof` is false across them.
 - HTTP status mapping is presentation-only, driven by the serialized `kind`. Errors themselves do not carry transport concerns.
 - Avoid broad `try / catch` in ordinary application logic. Use it only at explicit boundaries (server-function serialization, per-row tolerance in workers).
 
