@@ -2,7 +2,7 @@
 
 import type { TodoView } from "@repo/core/application/todo/view";
 import { useServerFn } from "@tanstack/react-start";
-import { useOptimistic, useState, useTransition } from "react";
+import { useOptimistic, useRef, useState, useTransition } from "react";
 import { displayError } from "@/presentation/errorDisplay";
 import {
   extractSerializedError,
@@ -73,22 +73,34 @@ export function TodoBoard({ todos, count }: Props) {
   // delta against the current page so the header doesn't lag the list.
   const displayCount = count + (optimisticTodos.length - todos.length);
 
-  const onDelete = (id: string) => {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const onDelete = (id: string, index: number) => {
+    // The focused button is about to unmount with its row.
+    const nextItem = listRef.current?.querySelectorAll("li")[index + 1];
+    (nextItem ?? headingRef.current)?.focus();
     startTransition(async () => {
       applyOptimistic({ type: "remove", id });
       try {
         await remove({ data: { id } });
         await reconcile();
-        setError(null);
+        // `error` is what was on screen when this delete started. A parallel
+        // delete may have failed since; success must not hide that failure.
+        startTransition(() => {
+          setError((current) => (current === error ? null : current));
+        });
       } catch (e) {
-        setError(extractSerializedError(e));
+        startTransition(() => setError(extractSerializedError(e)));
       }
     });
   };
 
   return (
     <section aria-busy={isPending}>
-      <h1>Todos ({displayCount})</h1>
+      <h1 ref={headingRef} tabIndex={-1}>
+        Todos ({displayCount})
+      </h1>
       <CreateTodoForm
         onOptimisticAdd={(todo) => applyOptimistic({ type: "add", todo })}
       />
@@ -100,12 +112,12 @@ export function TodoBoard({ todos, count }: Props) {
       {optimisticTodos.length === 0 ? (
         <p>まだ Todo がありません。</p>
       ) : (
-        <ul>
-          {optimisticTodos.map((todo) => (
+        <ul ref={listRef}>
+          {optimisticTodos.map((todo, index) => (
             <TodoItem
               key={todo.id}
               todo={todo}
-              onDelete={() => onDelete(todo.id)}
+              onDelete={() => onDelete(todo.id, index)}
             />
           ))}
         </ul>
