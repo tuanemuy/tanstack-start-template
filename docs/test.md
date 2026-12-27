@@ -12,6 +12,13 @@ Tests are classified along two axes: **layer × purpose**. By separating a fast 
 - **Speed**: a few to a dozen-or-so milliseconds. Vitest's `--exclude '**/*.integration.test.ts'` skips integration.
 - **Naming**: `**/__tests__/<target>.test.ts` (e.g. `entity.test.ts`, `eventDecoders.test.ts`, `outboxPrune.test.ts`).
 
+### Component (part of `pnpm test:unit`)
+
+- **Targets**: what a client component shows in the branches E2E leaves out, such as which error message appears.
+- **Dependencies**: Testing Library on `happy-dom`. The `web` project (`apps/web/vitest.config.ts`) includes TanStack Start's Vite plugin, which compiles the code for the client as in the app: a server function becomes a request to the server, and server-only code is removed. The plugin's Vitest support is experimental.
+- **Naming**: `apps/web/app/**/__tests__/<Component>.test.tsx`. The `.tsx` extension puts the file in the `web` project.
+- See the "Component test policy" section for how to write one.
+
 ### Integration (`pnpm test:integration`)
 
 - **Targets**: the Drizzle SQLite adapter implementation, adapter × application integration, concurrent / OCC (optimistic concurrency control) scenarios, and outbox poll / dispatch behavior.
@@ -48,15 +55,22 @@ Fakes for repositories, the UoW, and the Clock are intentionally not kept.
 
 ## Real DB test (integration) policy
 
-- `pnpm test:integration:cf` runs D1/application/Cloudflare-worker tests against a **Workers isolate + Miniflare D1 binding** via `vitest-pool-workers`. `vitest.config.integration.ts` handles the pool configuration, and `packages/core/src/adapters/d1/__tests__/setup.ts` handles applying migrations and the `beforeEach` TRUNCATE.
+- `pnpm test:integration:cf` runs D1/application/Cloudflare-worker tests against a **Workers isolate + Miniflare D1 binding** via `@cloudflare/vitest-plugin`. `vitest.config.integration.ts` handles the pool configuration, and `packages/core/src/adapters/d1/__tests__/setup.ts` handles applying migrations and the `beforeEach` TRUNCATE.
 - `pnpm test:integration:node` runs the libSQL adapter, the Node worker runner, and the AWS / GCP consumer tests through `vitest.config.integration.node.ts`; each test owns an isolated temporary database.
 - `setupTestContainer()` (`packages/core/src/application/__tests__/helpers.ts`) returns a production-equivalent, D1-backed container from `env.DB`. Cross-test state cleanup is handled by the global setup, so the helper is just a factory + getter.
-- File names are `*.integration.test.ts`. The Node pool's `vitest.config.ts` excludes this pattern and runs only unit tests.
+- File names are `*.integration.test.ts`. The `unit` project in `vitest.config.ts` excludes this pattern.
 - When writing tests that are conscious of concurrent / OCC, use patterns such as firing `run` simultaneously with `Promise.all` and observing `OptimisticLockFailure`. In D1's deferred-batch UoW, a race branches such that one side hits a CHECK violation on `_occ_guard` and the other gets an empty batch, so keep assertions loose enough to pass under either failure shape for stability.
+
+## Component test policy
+
+- Component tests own the branches and the choice of error message. The optimistic display and the reconcile promises belong to E2E.
+- Replace server functions with `vi.mock` on their `action.ts`; there is no server to answer them. Make one fail with an `AppServerError`, which is what the client receives.
+- Assert on the text on screen, not on state or props.
+- `happy-dom` does no layout. Check anything that needs a real browser in E2E.
 
 ## E2E policy
 
-- Write an E2E test only for a promise of a frontend pattern, or for one happy path per scenario category. Branches, validation, and which error is shown belong to unit and integration tests.
+- Write an E2E test only for a promise of a frontend pattern, or for one happy path per scenario category. Branches, validation, and which error is shown belong to component, unit, and integration tests.
 - Keep the E2E job on a PR within 5 minutes. When it goes over, apply these in order: shard it; run only `@smoke` tests on PRs and the full suite after merge or on a schedule; remove tests.
 - A test that passes only on retry is flaky: open an issue for it and quarantine it with `test.fixme` until it is fixed.
 - Create delays and failures with `page.route`, never with a fixed wait. Record states that last only a moment with a `MutationObserver`; `expect(locator)` retries and misses them.
@@ -92,7 +106,7 @@ Coverage numbers are not enforced. Rules of thumb:
 
 - **Domain**: aim for ~100%. Logic is local and easy to fully cover, and a missing test translates directly into a broken invariant.
 - **Application + Adapter (integration)**: per "representative path". Provide at least one for each route, such as OCC success / OCC failure, same-tx placement of the outbox, per-row isolation of relay-worker decode failures, and the race of a concurrent delete. For usecase orchestration coverage, prioritize confirming it "ran on a real DB" via integration over exhaustive coverage with fakes.
-- **Frontend**: the bare minimum. E2E covers the pattern promises; the server function's wire-type boundary and UI logic are broadly covered by the behavior of Conform / Zod and `useActionState` / `useOptimistic`.
+- **Frontend**: the bare minimum. E2E covers the pattern promises and component tests the choice of error message; the server function's wire-type boundary and UI logic are broadly covered by the behavior of Conform / Zod and `useActionState` / `useOptimistic`.
 
 ## Writing tests
 

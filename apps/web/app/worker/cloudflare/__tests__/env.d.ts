@@ -1,4 +1,4 @@
-/// <reference types="@cloudflare/vitest-pool-workers/types" />
+/// <reference types="@cloudflare/vitest-plugin/types" />
 
 // `cloudflare:test` exposes `env` as `Cloudflare.Env`, which for this
 // app comes from the generated `worker-configuration.d.ts`. Only the
