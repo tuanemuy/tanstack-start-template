@@ -2,7 +2,13 @@
 
 import type { TodoView } from "@repo/core/application/todo/view";
 import { useServerFn } from "@tanstack/react-start";
-import { useActionState, useId, useRef, useState } from "react";
+import {
+  startTransition,
+  useActionState,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { displayError } from "@/presentation/errorDisplay";
 import {
   extractSerializedError,
@@ -13,13 +19,9 @@ import { useReconcile } from "@/presentation/reconcile";
 import { TODO_TITLE_MAX_LENGTH } from "../schema";
 import { createTodoFn } from "./action";
 
-type FormState = { error: SerializedError | null };
-
-const initialState: FormState = { error: null };
-
 type Props = {
   // Dispatched into the parent's optimistic list so the new row shows before
-  // the server confirms; reverts automatically if the action throws.
+  // the server confirms; reverts automatically if the create fails.
   onOptimisticAdd: (todo: TodoView) => void;
 };
 
@@ -30,66 +32,74 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
   const titleId = useId();
   const titleErrorId = useId();
   const summaryErrorId = useId();
-  // The create whose outcome is not yet known to be final. A failed attempt may
-  // have committed server-side with only its response lost, so resubmitting the
-  // same title resends the same id and `createTodo` answers it as a replay
-  // instead of adding a second todo.
-  const attempt = useRef<{ id: string; title: string } | null>(null);
+  // Ids of failed creates, by title. A failed attempt may have committed
+  // server-side with only its response lost, so resubmitting the same title
+  // resends the same id and `createTodo` answers it as a replay instead of
+  // adding a second todo.
+  const failedIds = useRef(new Map<string, string>());
 
-  const [state, formAction, isPending] = useActionState<FormState, FormData>(
-    async (_prev, formData) => {
-      const value = String(formData.get("title") ?? "");
-      const trimmed = value.trim();
-      if (attempt.current?.title !== trimmed) {
-        attempt.current = { id: newId(), title: trimmed };
+  const create = async (
+    previous: SerializedError | null,
+    todo: { id: string; title: string },
+  ): Promise<SerializedError | null> => {
+    // `error` is what was on screen at submit. An earlier submit that was still
+    // queued then may have failed since; success must not hide that failure.
+    const unseenError = previous === error ? null : previous;
+    try {
+      await createTodo({ data: todo });
+      await reconcile();
+    } catch (e) {
+      const failure = extractSerializedError(e);
+      // On `TODO_ID_CONFLICT` the id belongs to a different todo; resending it
+      // can never succeed.
+      if (failure.kind !== "conflict" || failure.code !== "TODO_ID_CONFLICT") {
+        failedIds.current.set(todo.title, todo.id);
       }
-      const { id } = attempt.current;
-      try {
-        // Shown until `reconcile()` brings the server's record. Both carry the
-        // same id, so the row keeps its `key` and is not remounted.
-        const now = new Date().toISOString();
-        onOptimisticAdd({
-          id,
-          title: trimmed,
-          status: "active",
-          createdAt: now,
-          updatedAt: now,
-        });
-        await createTodo({ data: { id, title: value } });
-        attempt.current = null;
-        setTitle("");
-        await reconcile();
-        return { error: null };
-      } catch (error) {
-        const serialized = extractSerializedError(error);
-        // The id belongs to a different todo; resending it can never succeed.
-        if (
-          serialized.kind === "conflict" &&
-          serialized.code === "TODO_ID_CONFLICT"
-        ) {
-          attempt.current = null;
-        }
-        return { error: serialized };
-      }
-    },
-    initialState,
-  );
+      startTransition(() => {
+        setTitle((current) => (current === "" ? todo.title : current));
+      });
+      return failure;
+    }
+    return unseenError;
+  };
+  const [error, dispatch, isPending] = useActionState(create, null);
+
+  // The optimistic row is added here, not in `create`, which waits for the
+  // earlier submits to settle.
+  const formAction = (formData: FormData) => {
+    const submitted = String(formData.get("title") ?? "").trim();
+    if (submitted === "") return;
+    const id = failedIds.current.get(submitted) ?? newId();
+    failedIds.current.delete(submitted);
+    // Shown until `reconcile()` brings the server's record. Both carry the
+    // same id, so the row keeps its `key` and is not remounted.
+    const now = new Date().toISOString();
+    onOptimisticAdd({
+      id,
+      title: submitted,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
+    dispatch({ id, title: submitted });
+  };
 
   const titleFieldErrors =
-    state.error?.kind === "validation"
-      ? state.error.fieldErrors?.title
-      : undefined;
+    error?.kind === "validation" ? error.fieldErrors?.title : undefined;
   const titleErrorMessage =
     titleFieldErrors !== undefined && titleFieldErrors.length > 0
       ? titleFieldErrors[0]
       : "";
   const summaryMessage =
-    state.error !== null && titleFieldErrors === undefined
-      ? displayError(state.error)
-      : "";
+    error !== null && titleFieldErrors === undefined ? displayError(error) : "";
 
   return (
-    <form action={formAction}>
+    <form
+      action={formAction}
+      // Not in `formAction`: its updates only show once the request settles.
+      onSubmit={() => setTitle("")}
+      aria-busy={isPending}
+    >
       <label htmlFor={titleId}>タイトル</label>
       <input
         id={titleId}
@@ -97,7 +107,6 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
         type="text"
         value={title}
         onChange={(event) => setTitle(event.target.value)}
-        disabled={isPending}
         maxLength={TODO_TITLE_MAX_LENGTH}
         required
         aria-invalid={titleFieldErrors !== undefined}
@@ -106,9 +115,7 @@ export function CreateTodoForm({ onOptimisticAdd }: Props) {
       <p id={titleErrorId} className="text-red-500" aria-live="polite">
         {titleErrorMessage}
       </p>
-      <button type="submit" disabled={isPending || title.trim().length === 0}>
-        {isPending ? "作成中..." : "追加"}
-      </button>
+      <button type="submit">追加</button>
       <p id={summaryErrorId} className="text-red-500" aria-live="polite">
         {summaryMessage}
       </p>

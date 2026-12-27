@@ -9,16 +9,9 @@ export function todoRow(page: Page, title: string): Locator {
 }
 
 export async function submitNewTodo(page: Page, title: string): Promise<void> {
-  const submit = page.getByRole("button", { name: "追加" });
   const input = page.getByLabel("タイトル");
-  // React misses input typed before hydration, and refilling the same value
-  // fires no change, so clear and refill until submit is enabled.
-  await expect(async () => {
-    await input.clear();
-    await input.fill(title);
-    await expect(submit).toBeEnabled({ timeout: 500 });
-  }).toPass();
-  await submit.click();
+  await input.fill(title);
+  await input.press("Enter");
 }
 
 /** Opens `/todo` and adds a todo, returning once its reconcile has settled. */
@@ -28,11 +21,10 @@ export async function openWithTodo(page: Page, title: string): Promise<void> {
   await expectFormSettled(page);
 }
 
-/** The form clears on success and is disabled until its reconcile settles. */
+/** The form is busy until the last create's reconcile settles. */
 export async function expectFormSettled(page: Page): Promise<void> {
-  const input = page.getByLabel("タイトル");
-  await expect(input).toHaveValue("");
-  await expect(input).toBeEnabled();
+  await expect(page.locator("form")).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByLabel("タイトル")).toHaveValue("");
 }
 
 /**

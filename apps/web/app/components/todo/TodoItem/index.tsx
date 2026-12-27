@@ -1,8 +1,16 @@
 "use client";
 
-import type { TodoView } from "@repo/core/application/todo/view";
+import type { TodoStatus, TodoView } from "@repo/core/application/todo/view";
 import { useServerFn } from "@tanstack/react-start";
-import { useId, useOptimistic, useState, useTransition } from "react";
+import {
+  startTransition,
+  useActionState,
+  useId,
+  useOptimistic,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { displayError } from "@/presentation/errorDisplay";
 import {
   extractSerializedError,
@@ -21,6 +29,11 @@ type Props = {
   onDelete: () => void;
 };
 
+type Command =
+  | { type: "changeStatus"; status: TodoStatus }
+  | { type: "rename"; title: string }
+  | { type: "dismissError" };
+
 function todoErrorMessage(error: SerializedError): string {
   if (error.kind === "notFound") return "このTodoは既に削除されています";
   return displayError(error);
@@ -31,8 +44,30 @@ export function TodoItem({ todo, onDelete }: Props) {
   const changeStatus = useServerFn(changeTodoStatusFn);
   const rename = useServerFn(renameTodoFn);
 
-  const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState<SerializedError | null>(null);
+  const runCommand = async (
+    previous: SerializedError | null,
+    command: Command,
+  ): Promise<SerializedError | null> => {
+    // `error` is what was on screen at dispatch. An earlier command that was
+    // still queued then may have failed since; success must not hide that
+    // failure.
+    const unseenError = previous === error ? null : previous;
+    if (command.type === "dismissError") return unseenError;
+    try {
+      if (command.type === "changeStatus") {
+        await changeStatus({ data: { id: todo.id, status: command.status } });
+      } else {
+        await rename({ data: { id: todo.id, title: command.title } });
+      }
+      await reconcile();
+    } catch (e) {
+      return extractSerializedError(e);
+    }
+    return unseenError;
+  };
+  // One queue for every mutation of this item: commands run one at a time in
+  // dispatch order, so rapid operations cannot overtake each other.
+  const [error, dispatch, isPending] = useActionState(runCommand, null);
   const [optimisticCompleted, setOptimisticCompleted] = useOptimistic(
     todo.status === "completed",
     (_current, next: boolean) => next,
@@ -49,51 +84,45 @@ export function TodoItem({ todo, onDelete }: Props) {
   const titleInputId = useId();
   const errorId = useId();
 
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+
+  // The optimistic update goes here, not in `runCommand`, which waits for the
+  // earlier commands to settle.
   const onToggle = (checked: boolean) => {
-    startTransition(async () => {
+    startTransition(() => {
       setOptimisticCompleted(checked);
-      try {
-        await changeStatus({
-          data: { id: todo.id, status: checked ? "completed" : "active" },
-        });
-        await reconcile();
-        setError(null);
-      } catch (e) {
-        setError(extractSerializedError(e));
-      }
+      dispatch({
+        type: "changeStatus",
+        status: checked ? "completed" : "active",
+      });
     });
   };
 
   const onStartEdit = () => {
-    setDraft(todo.title);
+    setDraft(optimisticTitle);
     setIsEditing(true);
   };
 
+  const closeEditor = () => {
+    // The edit button is only rendered while the editor is closed.
+    flushSync(() => setIsEditing(false));
+    editButtonRef.current?.focus();
+  };
+
   const onCancelEdit = () => {
-    setDraft(todo.title);
-    setIsEditing(false);
-    setError(null);
+    startTransition(() => dispatch({ type: "dismissError" }));
+    closeEditor();
   };
 
   const onSubmitEdit = () => {
     const trimmed = draft.trim();
-    if (trimmed.length === 0 || trimmed === todo.title) {
-      setIsEditing(false);
-      return;
+    if (trimmed.length > 0 && trimmed !== optimisticTitle) {
+      startTransition(() => {
+        setOptimisticTitle(trimmed);
+        dispatch({ type: "rename", title: trimmed });
+      });
     }
-    // Close the editor and show the new title immediately; the optimistic
-    // title reverts (and the error surfaces) if the rename throws.
-    setIsEditing(false);
-    startTransition(async () => {
-      setOptimisticTitle(trimmed);
-      try {
-        await rename({ data: { id: todo.id, title: trimmed } });
-        await reconcile();
-        setError(null);
-      } catch (e) {
-        setError(extractSerializedError(e));
-      }
-    });
+    closeEditor();
   };
 
   const titleFieldErrors =
@@ -106,13 +135,13 @@ export function TodoItem({ todo, onDelete }: Props) {
         : "";
 
   return (
-    <li>
+    <li tabIndex={-1} aria-busy={isPending}>
       <input
         id={checkboxId}
         type="checkbox"
         checked={optimisticCompleted}
         onChange={(event) => onToggle(event.target.checked)}
-        disabled={isPending || isEditing}
+        disabled={isEditing}
       />
       <label htmlFor={checkboxId}>
         {isEditing ? (
@@ -144,7 +173,6 @@ export function TodoItem({ todo, onDelete }: Props) {
                 onCancelEdit();
               }
             }}
-            disabled={isPending}
             maxLength={TODO_TITLE_MAX_LENGTH}
             aria-invalid={titleFieldErrors !== undefined}
             aria-describedby={errorMessage !== "" ? errorId : undefined}
@@ -155,19 +183,19 @@ export function TodoItem({ todo, onDelete }: Props) {
       ) : null}
       {isEditing ? (
         <>
-          <button type="button" onClick={onSubmitEdit} disabled={isPending}>
+          <button type="button" onClick={onSubmitEdit}>
             保存
           </button>
-          <button type="button" onClick={onCancelEdit} disabled={isPending}>
+          <button type="button" onClick={onCancelEdit}>
             キャンセル
           </button>
         </>
       ) : (
         <>
-          <button type="button" onClick={onStartEdit} disabled={isPending}>
+          <button ref={editButtonRef} type="button" onClick={onStartEdit}>
             編集
           </button>
-          <button type="button" onClick={onDelete} disabled={isPending}>
+          <button type="button" onClick={onDelete}>
             削除
           </button>
         </>

@@ -552,16 +552,26 @@ export const createTodoFn = createServerFn({ method: "POST" })
 
 The schema checks only that `id` is a non-empty string. Its format belongs to the `IdGenerator` the container wires, which exists server-side only, so the handler parses it once it holds the container. `parseGeneratedId` returns the `GeneratedId` brand `createTodo` requires and rejects anything else as a `validation` error on the `id` field — the same kind a schema failure produces.
 
+### Keep the UI operable while a mutation is pending
+
+- **Don't disable a control because a request is in flight.** Disabling drops the keyboard focus and the user's next operation. Say that work is in flight with `aria-busy`. The exception is an operation that must not run twice (a payment, a submit that navigates away): disable its button while it is pending.
+- **Send every mutation of the same target through one `useActionState`.** It runs them one at a time in dispatch order; `useTransition` guarantees no order. Mutations of different targets may run in parallel, so deleting list items uses `useTransition`.
+- **Apply the optimistic update beside `dispatch`, in the same transition — not inside the action.** The action of a queued mutation doesn't start until the earlier ones settle, and neither would its optimistic update.
+- **Return the error from the action** instead of calling `setError`. React doesn't treat an update after an `await` as part of the transition, so wrap any that remains in `startTransition`.
+- **On success, clear only the error that was on screen at dispatch.** React commits overlapping async transitions together, so an unconditional `return null` would hide the failure of an earlier mutation in the queue.
+- **Move the focus when the focused element goes away**: closing an inline editor returns it to the edit button, and deleting an item moves it to the next item or the heading.
+
 ### Form submission uses `useActionState`
 
-`<form action={formAction}>` + `useActionState` is the canonical React 19 approach. Fold `SerializedError | null` into the state, and for a `validation` error, output `fieldErrors` as-is on a per-field basis.
+`<form action={formAction}>` + `useActionState` is the canonical React 19 approach. Make `SerializedError | null` the state, and for a `validation` error, output `fieldErrors` as-is on a per-field basis.
 
 ```tsx
 // apps/web/app/components/todo/CreateTodoForm/index.tsx
 "use client";
 
 import { useServerFn } from "@tanstack/react-start";
-import { useActionState, useRef, useState } from "react";
+import type { TodoView } from "@repo/core/application/todo/view";
+import { startTransition, useActionState, useRef, useState } from "react";
 import { newId } from "@/presentation/newId";
 import { useReconcile } from "@/presentation/reconcile";
 import { displayError } from "@/presentation/errorDisplay";
@@ -572,47 +582,62 @@ import {
 import { createTodoFn } from "./action";
 import { TODO_TITLE_MAX_LENGTH } from "../schema";
 
-type FormState = { error: SerializedError | null };
-const initialState: FormState = { error: null };
+type Props = { onOptimisticAdd: (todo: TodoView) => void };
 
-export function CreateTodoForm() {
+export function CreateTodoForm({ onOptimisticAdd }: Props) {
   const reconcile = useReconcile();
   const createTodo = useServerFn(createTodoFn);
   const [title, setTitle] = useState("");
-  const attempt = useRef<{ id: string; title: string } | null>(null);
+  const failedIds = useRef(new Map<string, string>());
 
-  const [state, formAction, isPending] = useActionState<FormState, FormData>(
-    async (_prev, formData) => {
-      const value = String(formData.get("title") ?? "").trim();
-      if (value.length === 0) return { error: null };
-      if (attempt.current?.title !== value) {
-        attempt.current = { id: newId(), title: value };
-      }
-      const { id } = attempt.current;
-      try {
-        await createTodo({ data: { id, title: value } });
-        attempt.current = null;
-        await reconcile();
-        setTitle("");
-        return { error: null };
-      } catch (error) {
-        return { error: extractSerializedError(error) };
-      }
-    },
-    initialState,
-  );
+  const create = async (
+    previous: SerializedError | null,
+    todo: { id: string; title: string },
+  ): Promise<SerializedError | null> => {
+    const unseenError = previous === error ? null : previous;
+    try {
+      await createTodo({ data: todo });
+      await reconcile();
+    } catch (e) {
+      failedIds.current.set(todo.title, todo.id);
+      startTransition(() => {
+        setTitle((current) => (current === "" ? todo.title : current));
+      });
+      return extractSerializedError(e);
+    }
+    return unseenError;
+  };
+  const [error, dispatch, isPending] = useActionState(create, null);
+
+  const formAction = (formData: FormData) => {
+    const submitted = String(formData.get("title") ?? "").trim();
+    if (submitted === "") return;
+    const id = failedIds.current.get(submitted) ?? newId();
+    failedIds.current.delete(submitted);
+    const now = new Date().toISOString();
+    onOptimisticAdd({
+      id,
+      title: submitted,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
+    dispatch({ id, title: submitted });
+  };
 
   const titleFieldErrors =
-    state.error?.kind === "validation"
-      ? state.error.fieldErrors?.title
-      : undefined;
+    error?.kind === "validation" ? error.fieldErrors?.title : undefined;
   const summary =
-    state.error !== null && titleFieldErrors === undefined
-      ? displayError(state.error)
+    error !== null && titleFieldErrors === undefined
+      ? displayError(error)
       : null;
 
   return (
-    <form action={formAction}>
+    <form
+      action={formAction}
+      onSubmit={() => setTitle("")}
+      aria-busy={isPending}
+    >
       <label>
         Title
         <input
@@ -620,7 +645,6 @@ export function CreateTodoForm() {
           type="text"
           value={title}
           onChange={(event) => setTitle(event.target.value)}
-          disabled={isPending}
           maxLength={TODO_TITLE_MAX_LENGTH}
           required
           aria-invalid={titleFieldErrors !== undefined}
@@ -629,35 +653,41 @@ export function CreateTodoForm() {
       {titleFieldErrors?.[0] ? (
         <p role="alert">{titleFieldErrors[0]}</p>
       ) : null}
-      <button type="submit" disabled={isPending || title.trim().length === 0}>
-        {isPending ? "Creating..." : "Add"}
-      </button>
+      <button type="submit">Add</button>
       {summary ? <p role="alert">{summary}</p> : null}
     </form>
   );
 }
 ```
 
-The client mints the id (`newId()`, `apps/web/app/presentation/newId.ts` — the same generator the DI containers wire) and **keeps it across a failed attempt**. A failure the client observes may be a success server-side with only the response lost, so resubmitting the same title resends the same id and `createTodo` answers it as a replay instead of adding a second todo. Minting a fresh id per submit would make the server's idempotency unreachable. The id is dropped on success, when the title changes, and on `TODO_ID_CONFLICT` (that id can never succeed). In the real form the optimistic row carries this same id, so the row keeps its `key` when `reconcile()` brings the server's record and is not remounted.
+- `onSubmit` empties the input, because an update inside `formAction` belongs to the transition and only shows once the request settles.
+- `formAction` reads the title from `formData`, not from the state. React replays a submit made before hydration, and the state never saw what was typed then. For the same reason the button is not disabled while the title is empty: the server-rendered button would block that submit.
+- The input stays controlled. React resets an uncontrolled form when the action settles, which would erase what was typed in the meantime.
 
-### Inline actions use `useTransition` + `useOptimistic`
+The client mints the id (`newId()`, `apps/web/app/presentation/newId.ts` — the same generator the DI containers wire) and **keeps it across a failed attempt**. A failure the client observes may be a success server-side with only the response lost, so resubmitting the same title resends the same id and `createTodo` answers it as a replay instead of adding a second todo. Minting a fresh id per submit would make the server's idempotency unreachable. The ids of failed attempts are kept per title, so adding another todo in between doesn't lose them; an id is dropped once it is resent, and on `TODO_ID_CONFLICT` (that id can never succeed). Only failed attempts are recorded: adding the same title twice on purpose creates two todos. In the real form the optimistic row carries this same id, so the row keeps its `key` when `reconcile()` brings the server's record and is not remounted.
 
-For **immediate actions outside a form**, such as a checkbox toggle or delete button in a list, take a transition with `useTransition` and overlay `useOptimistic` on items whose state should be reflected immediately. It is a necessary condition that the `useOptimistic` setter be called **from within a transition**.
+### Inline actions use `useActionState` + `useOptimistic`
+
+For **immediate actions outside a form**, such as a checkbox toggle or an inline rename, call `dispatch` in a `startTransition` and overlay `useOptimistic` on the state that should be reflected immediately. The `useOptimistic` setter must be called **from within a transition**.
 
 ```tsx
-// apps/web/app/components/todo/TodoItem.tsx
+// apps/web/app/components/todo/TodoItem/index.tsx (inline editor omitted)
 "use client";
 
+import type { TodoStatus, TodoView } from "@repo/core/application/todo/view";
 import { useServerFn } from "@tanstack/react-start";
-import { useOptimistic, useState, useTransition } from "react";
-import type { TodoView } from "@repo/core/application/todo/view";
+import { startTransition, useActionState, useOptimistic } from "react";
 import { useReconcile } from "@/presentation/reconcile";
 import { displayError } from "@/presentation/errorDisplay";
 import {
   extractSerializedError,
   type SerializedError,
 } from "@/presentation/errorResponse";
-import { changeTodoStatusFn, deleteTodoFn } from "./actions";
+import { changeTodoStatusFn, renameTodoFn } from "./action";
+
+type Command =
+  | { type: "changeStatus"; status: TodoStatus }
+  | { type: "rename"; title: string };
 
 function todoErrorMessage(error: SerializedError): string {
   if (error.kind === "notFound") return "This Todo has already been deleted";
@@ -667,60 +697,81 @@ function todoErrorMessage(error: SerializedError): string {
 export function TodoItem({ todo }: { todo: TodoView }) {
   const reconcile = useReconcile();
   const changeStatus = useServerFn(changeTodoStatusFn);
-  const remove = useServerFn(deleteTodoFn);
+  const rename = useServerFn(renameTodoFn);
 
-  const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState<SerializedError | null>(null);
+  const runCommand = async (
+    previous: SerializedError | null,
+    command: Command,
+  ): Promise<SerializedError | null> => {
+    const unseenError = previous === error ? null : previous;
+    try {
+      if (command.type === "changeStatus") {
+        await changeStatus({ data: { id: todo.id, status: command.status } });
+      } else {
+        await rename({ data: { id: todo.id, title: command.title } });
+      }
+      await reconcile();
+    } catch (e) {
+      return extractSerializedError(e);
+    }
+    return unseenError;
+  };
+  const [error, dispatch, isPending] = useActionState(runCommand, null);
   const [optimisticCompleted, setOptimisticCompleted] = useOptimistic(
     todo.status === "completed",
     (_current, next: boolean) => next,
   );
 
   const onToggle = (checked: boolean) => {
-    startTransition(async () => {
+    startTransition(() => {
       setOptimisticCompleted(checked);
-      try {
-        await changeStatus({
-          data: { id: todo.id, status: checked ? "completed" : "active" },
-        });
-        await reconcile();
-        setError(null);
-      } catch (e) {
-        setError(extractSerializedError(e));
-      }
-    });
-  };
-
-  const onDelete = () => {
-    startTransition(async () => {
-      try {
-        await remove({ data: { id: todo.id } });
-        await reconcile();
-        setError(null);
-      } catch (e) {
-        setError(extractSerializedError(e));
-      }
+      dispatch({
+        type: "changeStatus",
+        status: checked ? "completed" : "active",
+      });
     });
   };
 
   return (
-    <li>
+    <li aria-busy={isPending}>
       <label>
         <input
           type="checkbox"
           checked={optimisticCompleted}
           onChange={(e) => onToggle(e.target.checked)}
-          disabled={isPending}
         />
         <span style={{ textDecoration: optimisticCompleted ? "line-through" : "none" }}>
           {todo.title}
         </span>
       </label>
-      <button type="button" onClick={onDelete} disabled={isPending}>Delete</button>
       {error !== null ? <span role="alert">{todoErrorMessage(error)}</span> : null}
     </li>
   );
 }
+```
+
+### Deleting list items uses `useTransition`
+
+Deletes of different items are independent, so the list owner runs them in parallel. The error lives in a `useState`, and its updates after the `await` are wrapped in `startTransition`:
+
+```tsx
+// apps/web/app/components/todo/TodoBoard/index.tsx (excerpt)
+const onDelete = (id: string, index: number) => {
+  const nextItem = listRef.current?.querySelectorAll("li")[index + 1];
+  (nextItem ?? headingRef.current)?.focus();
+  startTransition(async () => {
+    applyOptimistic({ type: "remove", id });
+    try {
+      await remove({ data: { id } });
+      await reconcile();
+      startTransition(() => {
+        setError((current) => (current === error ? null : current));
+      });
+    } catch (e) {
+      startTransition(() => setError(extractSerializedError(e)));
+    }
+  });
+};
 ```
 
 ### Failures such as Conflict
@@ -741,9 +792,9 @@ try {
 ### Points
 
 - `useServerFn(fn)` auto-detects `isRedirect` and converts it into a router.navigate. This avoids falling through the client's try/catch when the usecase does `throw redirect({ to: "/login" })`.
-- A `useActionState` action may be async. State updates both before and after `await` enter the same transition. Passing it to `<form action={formAction}>` lets it progressively enhance even on a client where JS has not yet arrived.
+- A `useActionState` action may be async. Return the next state; wrap any other state update after an `await` in `startTransition`. Passing it to `<form action={formAction}>` lets React replay a submit made before hydration.
 - When you want to update a loader-owned RSC on success, explicitly do `await reconcile()` (`useReconcile()`) inside the action / transition — it is `router.invalidate({ sync: true })`, which resolves only once the fresh loader data is committed (a plain `invalidate()` refreshes in the background and resolves too early). Since the generic hook was abandoned, "when to invalidate" is the caller's responsibility.
-- When you want to display `fieldErrors` **on a per-field basis**, just branch on `state.error?.kind === "validation"`. This form suffices without separately introducing Conform + `parseWithZod`. Since validation is consolidated on the server-side Zod, it arrives in the same `ValidationError` envelope no matter which entry point (server function / route loader / test) calls it.
+- When you want to display `fieldErrors` **on a per-field basis**, just branch on `error?.kind === "validation"`. This form suffices without separately introducing Conform + `parseWithZod`. Since validation is consolidated on the server-side Zod, it arrives in the same `ValidationError` envelope no matter which entry point (server function / route loader / test) calls it.
 - An item-local `useOptimistic` only works on **state that the item owns**. `TodoItem`'s `completed` toggle and `title` inline edit are both item-owned, so they are complete within the leaf with `useOptimistic` + server function (editing closes the editor immediately and optimistically displays the new title, and reverts automatically if the rename throws). On the other hand, operations that **change the list's membership**, such as add/remove, are parent state changes, so item-local cannot reach them. Carve the list out into a client island, hold the entire list array with `useOptimistic` seeded by the server value, and **have the owner call the server function** (the "Held by the client" section above / `apps/web/app/components/todo/TodoBoard`). Add optimistically prepends, remove filters, and `reconcile()` swaps in the settled value. Delete cannot be placed in the leaf because optimistic deletion unmounts the leaf before settlement, erasing the error UI along with it.
 
 ## Client validation with Conform
