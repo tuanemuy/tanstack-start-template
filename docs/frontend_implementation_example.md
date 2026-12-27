@@ -939,6 +939,32 @@ try {
 
 `displayError` / `sanitizeRouteError` dispatch through a `Record<SerializedErrorKind, handler>`-typed table, so adding a new variant to `SerializedError.kind` produces a compile error. The aim is to guarantee exhaustiveness at the type level.
 
+## Not adopted: deferred hydration and `ssr.streaming`
+
+The template uses neither. Both are experimental and their APIs may change, and none of its screens gains enough to justify maintaining them. Add one in a derived project when a condition below applies.
+
+### Deferred hydration (`<Hydrate>`)
+
+[`<Hydrate>`](https://tanstack.com/start/latest/docs/framework/react/guide/deferred-hydration) keeps the server-rendered HTML of the initial page and delays both the hydration and the JavaScript of that part until a condition such as `visible()` is met. `visible()` is met when the part comes within `rootMargin` of the viewport, 600px by default. Use `<Hydrate>` for a heavy widget well outside the first screen, such as a map or an editor. `/todo` has no such part: its list and form are used immediately.
+
+- Put `<Hydrate>` in a `"use client"` component and render that component from the server component. It then works in content delivered by `renderServerComponent`, awaited or streamed under `Deferred`. Calling `visible()` in a server component throws.
+- Do not import the heavy widget in that server component as well. Client components referenced from the same server chunk are loaded together, so its JavaScript can then load up front.
+- Do not wrap `Deferred` in `<Hydrate>`. Hydration waits, but the JavaScript of the client components in the streamed content is still loaded up front.
+- Pass `fallback` with `visible()`. After a client-side navigation there is no server HTML to keep, and the part stays empty until `visible()` is met.
+
+### `ssr.streaming`
+
+By default, browsers receive the page shell first and the rest as it becomes ready, and detected bots receive the page once it is fully rendered. That covers the template's screens. To wait for the full render, [pass the option](https://tanstack.com/start/latest/docs/framework/react/guide/server-entry-point#choosing-when-to-stream-the-page) for that request where `server.*.ts` calls the default server entry:
+
+```ts
+entry.fetch(request, { ssr: { streaming: { render: false } } });
+```
+
+Consider it in these cases:
+
+- A client that runs no JavaScript and is not detected as a bot has to show the content. With the default, the content is in the HTML but stays hidden and the skeleton remains.
+- The app runs on AWS and the skeleton flash matters. `server.aws.ts` buffers the whole response, so the shell never arrives early and the skeleton only flashes before the content.
+
 ## Summary: must-haves for the current `@tanstack/react-start`
 
 - Vite: the three-plugin setup of `tanstackStart({ srcDirectory: "app", rsc: { enabled: true } })` + `rsc()` (`@vitejs/plugin-rsc`) + `viteReact()`
